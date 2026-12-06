@@ -35,6 +35,7 @@ jobs:
           secret=$(pnpm exec supabase status -o env | grep -E '^SECRET_KEY=' | cut -d= -f2- | tr -d '"')
           sed -e "s|^SUPABASE_SECRET_KEY=.*|SUPABASE_SECRET_KEY=$secret|" \
               -e "s|^INTERNAL_HMAC_SECRETS=.*|INTERNAL_HMAC_SECRETS=$(openssl rand -hex 32)|" \
+              -e "s|^CURSOR_SECRET=.*|CURSOR_SECRET=$(openssl rand -hex 32)|" \
               -e "/^SENTRY_DSN=/d" .env.example > .env.local
 
       - run: pnpm build

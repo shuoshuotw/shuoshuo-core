@@ -9,7 +9,8 @@ import {
 import { draw, ensureLoaded, type PoolQuote, removeQuote, resetPool, updateStats, updateSubmitter, upsertQuote } from "@/lib/quotes/pool";
 import { randomQuote } from "@/lib/quotes/random";
 import { rpc } from "@/lib/supabase";
-import { categoryList, quoteContent } from "@/lib/validators/common";
+import { CATEGORY_KEYS, categoryList, quoteContent } from "@/lib/validators/common";
+import { quoteFilter, quoteFilterQuery } from "@/lib/validators/quotes";
 
 vi.mock("@/lib/supabase", () => ({ rpc: vi.fn() }));
 
@@ -77,6 +78,24 @@ describe("categoryList", () => {
   it("rejects an unknown key", () => {
     expect(categoryList.safeParse("anime,nope").success).toBe(false);
     expect(categoryList.parse("anime,anti-motiv")).toEqual(["anime", "anti-motiv"]);
+  });
+});
+
+describe("quoteFilter (§8.3.1, shared by the random draw and the list)", () => {
+  const filter = (query: string) => quoteFilter(quoteFilterQuery.parse(Object.fromEntries(new URLSearchParams(query))));
+
+  it("turns excluded categories into the rest and keeps the length range", () => {
+    expect(filter("exclude_categories=anime,manga&min_length=2&max_length=10")).toEqual({
+      categories: CATEGORY_KEYS.filter((key) => key !== "anime" && key !== "manga"), min: 2, max: 10,
+    });
+    expect(filter("categories=poetry")).toEqual({ categories: ["poetry"], min: undefined, max: undefined });
+    expect(filter(`exclude_categories=${CATEGORY_KEYS.join(",")}`).categories).toEqual([]);
+  });
+
+  it("refuses both category lists and a reversed range", () => {
+    expect(() => filter("categories=anime&exclude_categories=manga")).toThrowError(expect.objectContaining({ code: "CATEGORY_FILTER_CONFLICT" }));
+    expect(() => filter("min_length=10&max_length=2")).toThrowError(expect.objectContaining({ code: "INVALID_LENGTH_RANGE" }));
+    expect(filter("min_length=5&max_length=5")).toMatchObject({ min: 5, max: 5 });
   });
 });
 

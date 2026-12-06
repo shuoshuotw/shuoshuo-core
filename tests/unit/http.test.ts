@@ -11,6 +11,7 @@ vi.mock("@/lib/env", () => ({
     API_KEY_ENV: "test",
     CORS_ALLOWED_ORIGINS: "https://shuoshuotw.xyz",
     INTERNAL_HMAC_SECRETS: "s",
+    CURSOR_SECRET: "c".repeat(32),
   }),
 }));
 vi.mock("@/lib/supabase", () => ({ db: () => ({}) }));
@@ -49,6 +50,18 @@ describe("pagination", () => {
 
   it("treats no cursor as the first page", () => {
     expect(decodeCursor(undefined)).toBeNull();
+  });
+
+  it("encrypts a cursor so it cannot be read, altered or cut short", () => {
+    const cursor = encodeCursor({ c: "2026-11-01T09:30:00.123456+00:00", i: id });
+    const raw = Buffer.from(cursor, "base64url");
+    expect(raw.toString("latin1")).not.toMatch(/2026|00000000|"c"/);
+    expect(encodeCursor({ c: "2026-11-01T09:30:00.123456+00:00", i: id })).not.toBe(cursor);
+    const flipped = Buffer.from(raw);
+    flipped[20]! ^= 1;
+    for (const bad of [flipped, raw.subarray(0, -1), raw.subarray(0, raw.length - 12)]) {
+      expect(() => decodeCursor(bad.toString("base64url"))).toThrowError(expect.objectContaining({ code: "INVALID_CURSOR" }));
+    }
   });
 
   it.each([

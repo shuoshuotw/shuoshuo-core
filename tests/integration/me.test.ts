@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { PATCH } from "@/app/v1/me/route";
 import { generateKey, toBytea } from "@/lib/auth/api-key";
 import type { Database } from "@/lib/database.types";
+import { decodeCursor } from "@/lib/http/pagination";
 import { contentHash } from "@/lib/quotes/normalize";
 import { draw, resetPool } from "@/lib/quotes/pool";
 import { admin, call, createUser, SEED, type TestUser } from "./helpers";
@@ -287,7 +288,7 @@ describe("personal lists", () => {
     const first = await call("/v1/me/quotes?limit=1&ignored=ok", { token: user.token });
     expectSuccess(first, [expected[0]], { limit: 1, next_cursor: expect.any(String), has_more: true });
     const cursor = JSON.parse(first.raw).meta.pagination.next_cursor;
-    expect(JSON.parse(Buffer.from(cursor, "base64url").toString())).toEqual({ c: "2026-01-01T00:00:00.123456+00:00", i: expected[0]!.id });
+    expect(decodeCursor(cursor)).toEqual({ c: "2026-01-01T00:00:00.123456+00:00", i: expected[0]!.id });
     const second = await call(`/v1/me/quotes?limit=1&cursor=${cursor}`, { token: user.token });
     expectSuccess(second, [expected[1]], { limit: 1, next_cursor: expect.any(String), has_more: true });
     const third = await call(`/v1/me/quotes?limit=1&cursor=${JSON.parse(second.raw).meta.pagination.next_cursor}`, { token: user.token });
@@ -296,6 +297,10 @@ describe("personal lists", () => {
     for (const quote of [published, review, removed]) {
       expectSuccess(await call(`/v1/me/quotes?status=${quote.status}`, { token: key }), [own(quote)], { limit: 20, next_cursor: null, has_more: false }, 300);
     }
+    // The list's filters (§8.3.2)
+    const lengths = `min_length=${published.length}&max_length=${published.length}`;
+    expectSuccess(await call(`/v1/me/quotes?categories=original&status=published&${lengths}`, { token: key }), [own(published)], { limit: 20, next_cursor: null, has_more: false }, 300);
+    expectSuccess(await call("/v1/me/quotes?exclude_categories=original", { token: key }), [], { limit: 20, next_cursor: null, has_more: false }, 300);
   });
 
   it.each([
@@ -325,7 +330,7 @@ describe("personal lists", () => {
       const more = i < expected.length - 1;
       expectSuccess(response, [expected[i]], { limit: 1, next_cursor: more ? expect.any(String) : null, has_more: more }, i % 2 ? 300 : 120);
       cursor = JSON.parse(response.raw).meta.pagination.next_cursor;
-      if (cursor) expect(JSON.parse(Buffer.from(cursor, "base64url").toString())).toEqual({ c: "2026-01-01T00:00:00.123456+00:00", i: items[i]!.id });
+      if (cursor) expect(decodeCursor(cursor)).toEqual({ c: "2026-01-01T00:00:00.123456+00:00", i: items[i]!.id });
     }
     expectSuccess(await call(path, { token: other.token }), [], { limit: 20, next_cursor: null, has_more: false });
   });
@@ -338,6 +343,8 @@ describe("personal lists", () => {
       expectError(await call(`${path}?cursor=invalid`, { token: user.token }), 400, "INVALID_CURSOR");
     }
     expectError(await call("/v1/me/quotes?status=deleted", { token: user.token }), 400, "VALIDATION_FAILED");
+    expectError(await call("/v1/me/quotes?categories=original&exclude_categories=other", { token: user.token }), 400, "CATEGORY_FILTER_CONFLICT");
+    expectError(await call("/v1/me/quotes?min_length=10&max_length=2", { token: user.token }), 400, "INVALID_LENGTH_RANGE");
   });
 });
 

@@ -5,6 +5,7 @@ import type { Database } from "@/lib/database.types";
 import catalog from "@/lib/http/error-catalog.json";
 import { decodeCursor, encodeCursor } from "@/lib/http/pagination";
 import { contentHash } from "@/lib/quotes/normalize";
+import { CATEGORY_KEYS } from "@/lib/validators/common";
 import type { components } from "@/openapi/types";
 import { admin, call, createUser, SEED, type TestUser } from "./helpers";
 
@@ -198,7 +199,7 @@ describe("quotes: public reads and cursor pagination", () => {
       expectError(response, "VALIDATION_FAILED", { fields: expect.any(Array) });
       expect(response.error!.details!.fields).not.toHaveLength(0);
     }
-    for (const cursor of ["bad", "", Buffer.from(JSON.stringify({ c: "x", i: "bad" })).toString("base64url")]) {
+    for (const cursor of ["bad", "", encodeCursor({ c: "x", i: "bad" })]) {
       expectError(await request(`/v1/quotes?cursor=${cursor}`), "INVALID_CURSOR");
     }
     for (const limit of [1, 100]) {
@@ -208,6 +209,21 @@ describe("quotes: public reads and cursor pagination", () => {
       expect(response.data.length).toBeLessThanOrEqual(limit);
     }
     expect((await request("/v1/quotes")).meta.pagination!.limit).toBe(20);
+  });
+
+  it("filters the list as the random draw does, with the same errors", async () => {
+    const filtered = await request<Quote[]>("/v1/quotes?exclude_categories=anime,manga&min_length=2&max_length=10&limit=100");
+    expect(filtered.status).toBe(200);
+    for (const quote of filtered.data) {
+      expect(["anime", "manga"]).not.toContain(quote.category.key);
+      expect(quote.length).toBeGreaterThanOrEqual(2);
+      expect(quote.length).toBeLessThanOrEqual(10);
+    }
+    const none = await request<Quote[]>(`/v1/quotes?exclude_categories=${CATEGORY_KEYS.join(",")}`);
+    expect(none.data).toEqual([]);
+    expect(none.meta.pagination).toEqual({ limit: 20, next_cursor: null, has_more: false });
+    expectError(await request("/v1/quotes?categories=anime&exclude_categories=manga"), "CATEGORY_FILTER_CONFLICT");
+    expectError(await request("/v1/quotes?min_length=10&max_length=2"), "INVALID_LENGTH_RANGE");
   });
 });
 
@@ -232,7 +248,7 @@ describe("quotes: writes, ownership and editing (ED-01/02/03/07/08/09)", () => {
     expectMeta(response);
     expect(response.headers.get("location")).toBe(`/v1/quotes/${response.data.id}`);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("ratelimit-limit")).toBe("60");
+    expect(response.headers.get("ratelimit-limit")).toBe("10");
     const { data, error } = await admin.from("quotes").select("original_content, content_hash").eq("id", response.data.id).single();
     if (error) throw error;
     expect(data).toEqual({ original_content: response.data.content, content_hash: toBytea(contentHash(response.data.content)) });
@@ -278,12 +294,15 @@ describe("quotes: writes, ownership and editing (ED-01/02/03/07/08/09)", () => {
 
   it("rejects unknown, empty, null and out-of-bounds bodies rather than silently accepting them", async () => {
     const row = await fixture(user);
+    // Fourteen text writes are over one person's RL-CONTENT, so someone else submits
+    const poster = await newUser();
     const valid = { content: `驗證${randomUUID()}`, category: "original", source_from: "來源" };
     for (const [path, method, bodies] of [
       ["/v1/quotes", "POST", [{ ...valid, author: "冒名" }, {}, { ...valid, content: "說" }, { ...valid, content: "說".repeat(101) }, { ...valid, source_from: "" }, { ...valid, category: "unknown" }]],
       [`/v1/quotes/${row.id}`, "PATCH", [{}, { author: "冒名" }, { source_from: "合法", author: "冒名" }, { content: null }, { category: null }, { source_from: null }, { content: "說\u0007說" }, { content: "說\u200b說" }]],
     ] as const) {
-      for (const body of bodies) expectError(await request(path, { method, token: user.token, body }), "VALIDATION_FAILED", { fields: expect.any(Array) });
+      const token = method === "POST" ? poster.token : user.token;
+      for (const body of bodies) expectError(await request(path, { method, token, body }), "VALIDATION_FAILED", { fields: expect.any(Array) });
     }
   });
 
@@ -482,5 +501,12 @@ describe("trending quotes (TR-01/02/03)", () => {
     const defaults = await request<Quote[]>("/v1/quotes/trending");
     expect(defaults.status).toBe(200);
     expect(defaults.data.length).toBeLessThanOrEqual(20);
+    // The list's filters (§8.3.2a)
+    const sized = await request<Quote[]>(`/v1/quotes/trending?exclude_categories=anime&min_length=${fresh.length}&max_length=${fresh.length}&limit=50`);
+    expect(sized.data.map(({ id }) => id)).toContain(fresh.id);
+    for (const quote of sized.data) expect(quote.length).toBe(fresh.length);
+    expect((await request<Quote[]>(`/v1/quotes/trending?exclude_categories=${CATEGORY_KEYS.join(",")}`)).data).toEqual([]);
+    expectError(await request("/v1/quotes/trending?categories=flim&exclude_categories=anime"), "CATEGORY_FILTER_CONFLICT");
+    expectError(await request("/v1/quotes/trending?min_length=10&max_length=2"), "INVALID_LENGTH_RANGE");
   });
 });

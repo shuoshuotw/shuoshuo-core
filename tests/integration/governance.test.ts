@@ -65,7 +65,7 @@ describe("reports", () => {
     expect(await checked(admin.from("moderation_cases").select("id").eq("target_id", quoteId))).toEqual([]);
     expectError(await call(`/v1/quotes/${randomUUID()}/reports`, { method: "POST", token: reporter.token, body: { reason: "dislike" } }), 404, "QUOTE_NOT_FOUND");
     // The reasons added with it are real reports
-    for (const reason of ["self_harm", "intellectual_property", "security_risk"]) {
+    for (const reason of ["self_harm", "intellectual_property", "security_risk", "political"]) {
       const target = await newQuote(owner);
       expect((await call(`/v1/quotes/${target}/reports`, { method: "POST", token: reporter.token, body: { reason } })).status).toBe(201);
       expect(await checked(admin.from("reports").select("reason").eq("target_id", target))).toEqual([{ reason }]);

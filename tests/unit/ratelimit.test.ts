@@ -5,7 +5,7 @@ import { enforceRateLimit, type RateClass } from "@/lib/ratelimit";
 
 const anonymous = (): Caller => ({ type: "anonymous", internal: false, ip: randomUUID() });
 const internal = (): Caller => ({ type: "anonymous", internal: true, ip: randomUUID() });
-const user = (): Caller => ({ type: "user", internal: false, ip: "1.1.1.1", userId: randomUUID(), aal: "aal1", sessionId: "s", amr: [], token: "t" });
+const user = (userId = randomUUID()): Caller => ({ type: "user", internal: false, ip: "1.1.1.1", userId, aal: "aal1", sessionId: "s", amr: [], token: "t" });
 const apiKey = (userId = randomUUID()): Caller => ({ type: "api_key", internal: false, ip: "1.1.1.1", userId, keyId: randomUUID(), scopes: ["quotes:read"] });
 
 async function spend(caller: Caller, rate: RateClass, times: number) {
@@ -24,6 +24,8 @@ describe("rate classes (§8.2.3)", () => {
     ["API Key", apiKey, "RL-PUBLIC", 1200],
     ["user", user, "RL-USER", 120],
     ["API Key", apiKey, "RL-USER", 300],
+    ["user", user, "RL-CONTENT", 10],
+    ["API Key", apiKey, "RL-CONTENT", 20],
     ["user", user, "RL-WRITE", 60],
     ["API Key", apiKey, "RL-WRITE", 120],
     ["user", user, "RL-SENSITIVE", 10],
@@ -49,19 +51,30 @@ describe("rate classes (§8.2.3)", () => {
     await expect(enforceRateLimit(apiKey(), "RL-SENSITIVE")).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
   });
 
-  it("RL-04: several keys share the account's total on public routes", async () => {
+  it.each<[RateClass, number, number]>([
+    ["RL-PUBLIC", 1000, 3],
+    ["RL-CONTENT", 10, 5],
+    ["RL-WRITE", 100, 6],
+  ])("RL-04: several keys share the account's total on %s", async (rate, each, keys) => {
     const owner = randomUUID();
-    for (let i = 0; i < 3; i += 1) await spend(apiKey(owner), "RL-PUBLIC", 1000);
-    await expect(enforceRateLimit(apiKey(owner), "RL-PUBLIC")).rejects.toMatchObject({
+    for (let i = 0; i < keys; i += 1) await spend(apiKey(owner), rate, each);
+    await expect(enforceRateLimit(apiKey(owner), rate)).rejects.toMatchObject({
       code: "RATE_LIMITED",
-      details: { scope: "api_key_account", limit: 3000 },
+      details: { scope: "api_key_account", limit: each * keys },
     });
     // Another account is untouched
-    await expect(enforceRateLimit(apiKey(), "RL-PUBLIC")).resolves.toBeDefined();
+    await expect(enforceRateLimit(apiKey(), rate)).resolves.toBeDefined();
+  });
+
+  it("RL-04: the person signed in is not part of the keys' total", async () => {
+    const owner = randomUUID();
+    for (let i = 0; i < 5; i += 1) await spend(apiKey(owner), "RL-CONTENT", 10);
+    await expect(enforceRateLimit(user(owner), "RL-CONTENT")).resolves.toMatchObject({ "RateLimit-Limit": "10" });
   });
 
   it.each<[string, () => Caller, RateClass, number]>([
     ["RL-05: writes", user, "RL-WRITE", 60],
+    ["RL-05: text", user, "RL-CONTENT", 10],
     ["RL-05: sensitive writes", user, "RL-SENSITIVE", 10],
     ["RL-07: API Keys", apiKey, "RL-PUBLIC", 1200],
   ])("%s only limit per minute: a full minute every minute never hits a longer window", async (_name, caller, rate, limit) => {
