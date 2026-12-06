@@ -3,7 +3,7 @@ import type { Caller } from "@/lib/auth/caller";
 import { ApiError } from "@/lib/http/api-error";
 import { singleton } from "@/lib/runtime/singleton";
 
-export type RateClass = "RL-PUBLIC" | "RL-USER" | "RL-WRITE" | "RL-SENSITIVE" | "RL-ADMIN";
+export type RateClass = "RL-PUBLIC" | "RL-USER" | "RL-CONTENT" | "RL-WRITE" | "RL-SENSITIVE" | "RL-ADMIN";
 export type ActionQuota = "api_key_write" | "api_key_regenerate" | "username_change" | "account_delete";
 
 type Tier = "anonymous" | "internal" | "user" | "api_key";
@@ -12,12 +12,15 @@ type Tier = "anonymous" | "internal" | "user" | "api_key";
 const CLASSES: Record<RateClass, Partial<Record<Tier, number>>> = {
   "RL-PUBLIC": { anonymous: 60, internal: 3000, user: 300, api_key: 1200 },
   "RL-USER": { user: 120, api_key: 300 },
+  // Submitting and editing text: quotes and comments
+  "RL-CONTENT": { user: 10, api_key: 20 },
   "RL-WRITE": { user: 60, api_key: 120 },
   "RL-SENSITIVE": { user: 10 },
   "RL-ADMIN": { user: 600 },
 };
 
-const API_KEY_ACCOUNT_TOTAL = 3000;
+// One account's keys share these, so more keys never mean more quota (§10.4)
+const API_KEY_ACCOUNT_TOTALS: Partial<Record<RateClass, number>> = { "RL-PUBLIC": 3000, "RL-CONTENT": 50, "RL-WRITE": 600 };
 
 // §10.4, per user per hour
 const ACTIONS: Record<ActionQuota, number> = {
@@ -49,8 +52,9 @@ function checksFor(caller: Caller, rate: RateClass, action?: ActionQuota): Check
   if (points === undefined) throw new ApiError("INTERNAL_ERROR", { cause: `${tier} on ${rate}` });
   const checks: Check[] = [{ scope: tier, subject, points, duration: 60, name: `${rate}:${tier}` }];
 
-  if (caller.type === "api_key" && rate === "RL-PUBLIC") {
-    checks.push({ scope: "api_key_account", subject: caller.userId, points: API_KEY_ACCOUNT_TOTAL, duration: 60, name: "account-total" });
+  const total = API_KEY_ACCOUNT_TOTALS[rate];
+  if (caller.type === "api_key" && total !== undefined) {
+    checks.push({ scope: "api_key_account", subject: caller.userId, points: total, duration: 60, name: `${rate}:account-total` });
   }
   if (action && caller.type !== "anonymous") {
     checks.push({ scope: action, subject: caller.userId, points: ACTIONS[action], duration: 3600, name: `action:${action}` });
