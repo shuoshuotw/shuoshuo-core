@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { paginationQuery } from "@/lib/http/pagination";
 import { codePoints } from "@/lib/quotes/normalize";
+import { quoteFilterQuery } from "@/lib/validators/quotes";
 
 const username = z.string().transform((value) => value.normalize("NFC")).pipe(
   z.string()
@@ -23,6 +24,7 @@ export const updateMeBody = z.strictObject({
 }).refine((value) => Object.values(value).some((field) => field !== undefined), "至少需要一個欄位");
 
 export const myQuotesQuery = paginationQuery.extend({
+  ...quoteFilterQuery.shape,
   status: z.enum(["published", "under_review", "removed"]).optional(),
 });
 

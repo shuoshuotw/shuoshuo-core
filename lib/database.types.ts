@@ -150,7 +150,7 @@ export type Database = {
 { Args: { "standing": Omit<Database["public"]['Tables']["account_standing"]['Row'], Database["public"]['Tables']["account_standing"]['ComputedFields']> }; Returns: Json
                            },
 "trending_quotes":
-{ Args: { "categories": (string)[],"n": number }; Returns: Json
+{ Args: { "categories": (string)[],"max"?: number,"min"?: number,"n": number }; Returns: Json
                            },
 "update_comment":
 { Args: { "actor": string,"comment_id": string,"content": string }; Returns: string
@@ -528,7 +528,7 @@ isOneToOne: false
             [_ in never]: never
           }
           Enums: {
-            "app_role": "admin","appeal_status": "pending"|"accepted"|"rejected","case_resolution": "dismiss"|"uphold"|"target_deleted","case_status": "open"|"resolved","comment_status": "visible"|"removed"|"deleted","commit_source": "web"|"api","quote_status": "published"|"under_review"|"removed"|"deleted","report_reason": "harassment"|"hate"|"sexual"|"violence"|"privacy"|"spam"|"misinformation"|"simplified_chinese"|"other"|"self_harm"|"intellectual_property"|"security_risk","report_status": "pending"|"upheld"|"dismissed"|"voided","report_target": "quote"|"comment","sanction_kind": "submit_suspension"|"account_ban","sanction_source": "auto"|"manual","standing_status": "active"|"banned"
+            "app_role": "admin","appeal_status": "pending"|"accepted"|"rejected","case_resolution": "dismiss"|"uphold"|"target_deleted","case_status": "open"|"resolved","comment_status": "visible"|"removed"|"deleted","commit_source": "web"|"api","quote_status": "published"|"under_review"|"removed"|"deleted","report_reason": "harassment"|"hate"|"sexual"|"violence"|"privacy"|"spam"|"misinformation"|"simplified_chinese"|"other"|"self_harm"|"intellectual_property"|"security_risk"|"political","report_status": "pending"|"upheld"|"dismissed"|"voided","report_target": "quote"|"comment","sanction_kind": "submit_suspension"|"account_ban","sanction_source": "auto"|"manual","standing_status": "active"|"banned"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -648,7 +648,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "app_role": ["admin"],"appeal_status": ["pending", "accepted", "rejected"],"case_resolution": ["dismiss", "uphold", "target_deleted"],"case_status": ["open", "resolved"],"comment_status": ["visible", "removed", "deleted"],"commit_source": ["web", "api"],"quote_status": ["published", "under_review", "removed", "deleted"],"report_reason": ["harassment", "hate", "sexual", "violence", "privacy", "spam", "misinformation", "simplified_chinese", "other", "self_harm", "intellectual_property", "security_risk"],"report_status": ["pending", "upheld", "dismissed", "voided"],"report_target": ["quote", "comment"],"sanction_kind": ["submit_suspension", "account_ban"],"sanction_source": ["auto", "manual"],"standing_status": ["active", "banned"]
+            "app_role": ["admin"],"appeal_status": ["pending", "accepted", "rejected"],"case_resolution": ["dismiss", "uphold", "target_deleted"],"case_status": ["open", "resolved"],"comment_status": ["visible", "removed", "deleted"],"commit_source": ["web", "api"],"quote_status": ["published", "under_review", "removed", "deleted"],"report_reason": ["harassment", "hate", "sexual", "violence", "privacy", "spam", "misinformation", "simplified_chinese", "other", "self_harm", "intellectual_property", "security_risk", "political"],"report_status": ["pending", "upheld", "dismissed", "voided"],"report_target": ["quote", "comment"],"sanction_kind": ["submit_suspension", "account_ban"],"sanction_source": ["auto", "manual"],"standing_status": ["active", "banned"]
           }
         }
 } as const

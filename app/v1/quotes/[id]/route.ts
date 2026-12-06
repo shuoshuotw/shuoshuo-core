@@ -27,7 +27,7 @@ export const { GET, POST, PUT, PATCH, DELETE, OPTIONS } = route({
   ),
   PATCH: withRoute(
     {
-      auth: "user", rate: "RL-WRITE", cache: "C-NONE",
+      auth: "user", rate: "RL-CONTENT", cache: "C-NONE",
       idNotFound: "QUOTE_NOT_FOUND", body: updateQuoteBody,
     },
     async ({ caller, params, body, requestId }) => {
