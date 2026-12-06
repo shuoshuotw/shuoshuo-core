@@ -4,7 +4,7 @@ import { reasonText, textField } from "@/lib/validators/common";
 
 const REASONS = [
   "harassment", "hate", "self_harm", "violence", "spam", "misinformation", "sexual", "privacy", "intellectual_property",
-  "simplified_chinese", "security_risk", "other",
+  "political", "simplified_chinese", "security_risk", "other",
 ] as const;
 const reportReason = z.enum(REASONS);
 

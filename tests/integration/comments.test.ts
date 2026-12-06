@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateKey, toBytea } from "@/lib/auth/api-key";
+import { decodeCursor, encodeCursor } from "@/lib/http/pagination";
 import { contentHash } from "@/lib/quotes/normalize";
 import type { components } from "@/openapi/types";
 import { admin, call, createUser, SEED, type TestUser } from "./helpers";
@@ -40,6 +41,13 @@ async function keyFor(user: TestUser, scopes: string[]) {
   });
   if (error) throw error;
   return key.secret;
+}
+
+// RL-CONTENT allows one person 10 text writes a minute, so tests that make several bring their own writer
+async function writer() {
+  const user = await createUser();
+  users.push(user);
+  return user;
 }
 
 async function patchComment(id: string, user: TestUser, content = `編輯${randomUUID()}`) {
@@ -138,7 +146,7 @@ describe("comments", () => {
       expect(rows.map((row) => row.id)).toEqual(page === 0 ? [pin, expected.data[page]!.id] : [expected.data[page]!.id]);
       expect(pagination).toEqual({ limit: 1, has_more: page < ordinary.length - 1, next_cursor: page < ordinary.length - 1 ? expect.any(String) : null });
       if (pagination.next_cursor) {
-        expect(JSON.parse(Buffer.from(pagination.next_cursor, "base64url").toString())).toEqual({ c: expected.data[page]!.created_at, i: expected.data[page]!.id });
+        expect(decodeCursor(pagination.next_cursor)).toEqual({ c: expected.data[page]!.created_at, i: expected.data[page]!.id });
       }
       seen.push(...rows.map((row) => row.id));
       cursor = pagination.next_cursor;
@@ -153,19 +161,20 @@ describe("comments", () => {
   });
 
   it("rejects missing/removed/deleted quote IDs on GET and POST, preserving the removal reason", async () => {
+    const user = await writer();
     const removed = await fixtureQuote(owner, "removed");
     const deleted = await fixtureQuote(owner, "deleted");
     for (const method of ["GET", "POST"]) {
       for (const id of ["not-a-uuid", randomUUID(), deleted]) {
-        const response = await call(`/v1/quotes/${id}/comments`, { method, token: owner.token, ...(method === "POST" ? { body: { content: "valid" } } : {}) });
+        const response = await call(`/v1/quotes/${id}/comments`, { method, token: user.token, ...(method === "POST" ? { body: { content: "valid" } } : {}) });
         expectError(response, 404, "QUOTE_NOT_FOUND");
       }
-      const response = await call(`/v1/quotes/${removed}/comments`, { method, token: owner.token, ...(method === "POST" ? { body: { content: "valid" } } : {}) });
+      const response = await call(`/v1/quotes/${removed}/comments`, { method, token: user.token, ...(method === "POST" ? { body: { content: "valid" } } : {}) });
       expectError(response, 410, "QUOTE_REMOVED");
       expect(response.error?.details).toEqual({ reason: "spam" });
     }
     const review = await fixtureQuote(owner, "under_review");
-    expect((await call(`/v1/quotes/${review}/comments`, { method: "POST", token: owner.token, body: { content: `review ${randomUUID()}` } })).status).toBe(201);
+    expect((await call(`/v1/quotes/${review}/comments`, { method: "POST", token: user.token, body: { content: `review ${randomUUID()}` } })).status).toBe(201);
     expect((await call(`/v1/quotes/${SEED.quote(1, 1)}/comments`)).status).toBe(200);
   });
 
@@ -196,10 +205,11 @@ describe("comments", () => {
   });
 
   it("ED-06: edits within 20 minutes succeed; expired edits fail without changing the row", async () => {
-    const recent = await fixtureComment(owner, quoteId, { created_at: new Date(Date.now() - 19 * 60_000).toISOString() });
-    expect((await patchComment(recent, owner)).status).toBe(200);
-    const old = await fixtureComment(owner, quoteId, { content: "unchanged", created_at: new Date(Date.now() - 21 * 60_000).toISOString() });
-    expectError(await patchComment(old, owner), 409, "COMMENT_EDIT_WINDOW_EXPIRED");
+    const user = await writer();
+    const recent = await fixtureComment(user, quoteId, { created_at: new Date(Date.now() - 19 * 60_000).toISOString() });
+    expect((await patchComment(recent, user)).status).toBe(200);
+    const old = await fixtureComment(user, quoteId, { content: "unchanged", created_at: new Date(Date.now() - 21 * 60_000).toISOString() });
+    expectError(await patchComment(old, user), 409, "COMMENT_EDIT_WINDOW_EXPIRED");
     expect((await admin.from("comments").select("content, edited_at").eq("id", old).single()).data).toEqual({ content: "unchanged", edited_at: null });
   });
 
@@ -237,15 +247,18 @@ describe("comments", () => {
   });
 
   it("validates both bodies strictly with Unicode code-point boundaries and validates list queries", async () => {
-    const id = await fixtureComment(owner, quoteId);
+    // Seven text writes for each method: one writer each
+    const [poster, editor] = [await writer(), await writer()];
+    const id = await fixtureComment(editor, quoteId);
     for (const [method, path] of [["POST", `/v1/quotes/${quoteId}/comments`], ["PATCH", `/v1/comments/${id}`]]) {
+      const token = method === "POST" ? poster.token : editor.token;
       for (const body of [{}, { content: " " }, { content: 1 }, { content: "x", author: owner.id }, { content: "x\u0000y" }, { content: "😀".repeat(501) }]) {
-        expectError(await call(path!, { method, token: owner.token, body }), 400, "VALIDATION_FAILED");
+        expectError(await call(path!, { method, token, body }), 400, "VALIDATION_FAILED");
       }
-      expect((await call(path!, { method, token: owner.token, body: { content: "😀".repeat(500) } })).status).toBe(method === "POST" ? 201 : 200);
+      expect((await call(path!, { method, token, body: { content: "😀".repeat(500) } })).status).toBe(method === "POST" ? 201 : 200);
     }
     expectError(await call(`/v1/quotes/${quoteId}/comments?cursor=invalid`), 400, "INVALID_CURSOR");
-    const badTime = Buffer.from(JSON.stringify({ c: "not-a-timestamp", i: randomUUID() })).toString("base64url");
+    const badTime = encodeCursor({ c: "not-a-timestamp", i: randomUUID() });
     expectError(await call(`/v1/quotes/${quoteId}/comments?cursor=${badTime}`), 400, "INVALID_CURSOR");
     for (const limit of ["0", "101", "1.5"]) expectError(await call(`/v1/quotes/${quoteId}/comments?limit=${limit}`), 400, "VALIDATION_FAILED");
   });

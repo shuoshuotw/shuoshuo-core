@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateKey, toBytea } from "@/lib/auth/api-key";
+import { decodeCursor, encodeCursor } from "@/lib/http/pagination";
 import { contentHash } from "@/lib/quotes/normalize";
 import type { components } from "@/openapi/types";
 import { admin, call, createUser, SEED, type TestUser } from "./helpers";
@@ -157,11 +158,15 @@ describe("public users", () => {
     expect(first.headers.get("cache-control")).toBe(CACHE);
     const meta = first.meta as unknown as ListMeta;
     expect(meta).toEqual({ request_id: first.headers.get("x-request-id"), pagination: { limit: 1, has_more: true, next_cursor: expect.any(String) } });
-    expect(JSON.parse(Buffer.from(meta.pagination.next_cursor!, "base64url").toString())).toEqual({ c: expected[0]!.created_at, i: expected[0]!.id });
+    expect(decodeCursor(meta.pagination.next_cursor!)).toEqual({ c: expected[0]!.created_at, i: expected[0]!.id });
     const second = await call(`${base}/quotes?limit=1&cursor=${encodeURIComponent(meta.pagination.next_cursor!)}`);
     expect(second.status).toBe(200);
     expect(second.data).toEqual([expectedQuote(expected[1]!)]);
     expect((second.meta as unknown as ListMeta).pagination).toEqual({ limit: 1, has_more: false, next_cursor: null });
+    // The list's filters (§8.3.2). Every fixture is `other` and 41 characters long.
+    expect((await call(`${base}/quotes?categories=other&min_length=41&max_length=41`)).data).toEqual(expected.map((quote) => expectedQuote(quote)));
+    expect((await call(`${base}/quotes?exclude_categories=other`)).data).toEqual([]);
+    expect((await call(`${base}/quotes?max_length=40`)).data).toEqual([]);
   });
 
   it.each(kinds)("GET /%s returns complete reaction rows, including null for removed/deleted quotes, in reaction order", async (kind) => {
@@ -185,7 +190,7 @@ describe("public users", () => {
       const { pagination } = response.meta as unknown as ListMeta;
       expect(pagination).toEqual({ limit: 1, has_more: page < quotes.length - 1, next_cursor: page < quotes.length - 1 ? expect.any(String) : null });
       if (pagination.next_cursor) {
-        expect(JSON.parse(Buffer.from(pagination.next_cursor, "base64url").toString())).toEqual({ c: storedRow.created_at, i: storedRow.quote_id });
+        expect(decodeCursor(pagination.next_cursor)).toEqual({ c: storedRow.created_at, i: storedRow.quote_id });
       }
       seen.push(...response.data as unknown as Reaction[]);
       cursor = pagination.next_cursor;
@@ -251,10 +256,12 @@ describe("public users", () => {
   it("validates pagination, returns empty lists for a new user, and reads seed profiles without changing them", async () => {
     for (const suffix of ["quotes", ...kinds]) {
       expectError(await call(`${base}/${suffix}?cursor=invalid`, { token: owner.token }), 400, "INVALID_CURSOR");
-      const badTime = Buffer.from(JSON.stringify({ c: "not-a-timestamp", i: randomUUID() })).toString("base64url");
+      const badTime = encodeCursor({ c: "not-a-timestamp", i: randomUUID() });
       expectError(await call(`${base}/${suffix}?cursor=${badTime}`, { token: owner.token }), 400, "INVALID_CURSOR");
       for (const limit of ["0", "101", "1.5"]) expectError(await call(`${base}/${suffix}?limit=${limit}`, { token: owner.token }), 400, "VALIDATION_FAILED");
     }
+    expectError(await call(`${base}/quotes?categories=other&exclude_categories=anime`, { token: owner.token }), 400, "CATEGORY_FILTER_CONFLICT");
+    expectError(await call(`${base}/quotes?min_length=10&max_length=2`, { token: owner.token }), 400, "INVALID_LENGTH_RANGE");
     const profile = await admin.from("profiles").select("username").eq("id", other.id).single();
     if (profile.error) throw profile.error;
     for (const suffix of ["quotes", ...kinds]) {

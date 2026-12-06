@@ -6,7 +6,7 @@ import { contentHash } from "@/lib/quotes/normalize";
 import { upsertQuote } from "@/lib/quotes/pool";
 import { QUOTE_SELECT, type QuoteRow, toQuote } from "@/lib/quotes/serialize";
 import { db, rpc } from "@/lib/supabase";
-import { createQuoteBody, quotesQuery } from "@/lib/validators/quotes";
+import { createQuoteBody, quoteFilter, quotesQuery } from "@/lib/validators/quotes";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +15,14 @@ export const { GET, POST, PUT, PATCH, DELETE, OPTIONS } = route({
     { auth: "public", rate: "RL-PUBLIC", cache: "C-30", query: quotesQuery },
     async ({ query, requestId }) => {
       const after = decodeCursor(query.cursor);
+      const filter = quoteFilter(query);
+      // Every category excluded: nothing can match
+      if (filter.categories?.length === 0) return jsonList([], { limit: query.limit, next_cursor: null, has_more: false }, requestId);
       let rows = db().from("quotes").select(QUOTE_SELECT).eq("status", "published")
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(query.limit + 1);
-      if (query.categories) rows = rows.in("category_key", query.categories);
+      if (filter.categories) rows = rows.in("category_key", filter.categories);
+      if (filter.min !== undefined) rows = rows.gte("length", filter.min);
+      if (filter.max !== undefined) rows = rows.lte("length", filter.max);
       if (after) rows = rows.or(olderThan(after));
       const { data, error } = await rows;
       if (error) throw new ApiError("SERVICE_UNAVAILABLE", { cause: error });
@@ -26,7 +31,7 @@ export const { GET, POST, PUT, PATCH, DELETE, OPTIONS } = route({
     },
   ),
   POST: withRoute(
-    { auth: "user_or_key", scope: "quotes:write", rate: "RL-WRITE", cache: "C-NONE", body: createQuoteBody },
+    { auth: "user_or_key", scope: "quotes:write", rate: "RL-CONTENT", cache: "C-NONE", body: createQuoteBody },
     async ({ caller, body, requestId }) => {
       const actor = identified(caller);
       const id = await rpc("create_quote", {
