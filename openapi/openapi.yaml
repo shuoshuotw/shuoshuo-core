@@ -1,9 +1,9 @@
 # Source of truth for the API contract (SPEC §8.12). Hand-maintained.
 openapi: 3.1.0
 info:
-  title: 說說 API
+  title: 說說開發者中心
   version: 1.0.0
-  description: 繁體中文短句平台的公開 API。版本政策見文件；`/v1` 內只做非破壞性變更。呼叫方必須能處理未知的錯誤碼與類別 key。
+  description: 歡迎來到說說開發者中心！我們該從哪裡開始好呢？
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -12,7 +12,7 @@ info:
     url: https://docs.shuoshuotw.xyz
 servers:
   - url: https://api.shuoshuotw.xyz
-    description: Production
+    description: v1 release@2026.11
 tags:
   - name: 說說
     description: 說說
@@ -30,8 +30,8 @@ tags:
     description: 管理
   - name: 系統
     description: 系統
-  - name: 公開使用者
-    description: 公開使用者
+  - name: 使用者
+    description: 使用者
 security: []
 paths:
   /v1/quotes/random:
@@ -41,9 +41,7 @@ paths:
         - 說說
       summary: 取得隨機說說
       description: |-
-        公開，可帶 API Key 或 JWT 提升額度。`format=text` 時 body 僅有說說本文、結尾無換行，說說 ID 放於 `X-Quote-Id`。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        隨機取得一則已發布的說說。
       security:
         - {}
         - bearerAuth: []
@@ -91,13 +89,13 @@ paths:
           required: false
           schema:
             type: string
-          description: 逗號分隔的類別 key；未知 key 回 400
+          description: 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別；不可與 `exclude_categories` 併用
         - name: exclude_categories
           in: query
           required: false
           schema:
             type: string
-          description: 同 categories；不可與 categories 併用
+          description: 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別；不可與 `categories` 併用
         - name: format
           in: query
           required: false
@@ -115,7 +113,7 @@ paths:
             type: integer
             minimum: 1
             maximum: 100
-          description: 最小長度（含）
+          description: 最小長度（含）； ≤ `max_length`
         - name: max_length
           in: query
           required: false
@@ -123,7 +121,7 @@ paths:
             type: integer
             minimum: 1
             maximum: 100
-          description: 最大長度（含）；須 ≥ min_length
+          description: 最大長度（含）； ≥ `min_length`
       responses:
         "200":
           description: 成功
@@ -140,7 +138,7 @@ paths:
               schema:
                 type: string
                 format: uuid
-              description: format=text 時的說說 ID
+              description: 此說說的 uuid（僅 `format=text` 時）
           content:
             application/json:
               schema:
@@ -179,11 +177,9 @@ paths:
       operationId: listQuotes
       tags:
         - 說說
-      summary: 說說列表
+      summary: 取得說說列表
       description: |-
-        只回傳 `published`，依 `created_at` 新到舊。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        取得已發布的說說列表，依說說發布時間由新到舊排序。
       security:
         - {}
         - bearerAuth: []
@@ -206,6 +202,8 @@ paths:
         - INVALID_CURSOR
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
+        - CATEGORY_FILTER_CONFLICT
+        - INVALID_LENGTH_RANGE
       x-codeSamples:
         - lang: curl
           label: curl
@@ -228,7 +226,29 @@ paths:
           required: false
           schema:
             type: string
-          description: 逗號分隔的類別 key；未知 key 回 400
+          description: 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別；不可與 `exclude_categories` 併用
+        - name: exclude_categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別；不可與 `categories` 併用
+        - name: min_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最小長度（含）； ≤ `max_length`
+        - name: max_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最大長度（含）； ≥ `min_length`
         - name: limit
           in: query
           required: false
@@ -237,12 +257,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -286,16 +307,13 @@ paths:
       operationId: createQuote
       tags:
         - 說說
-      summary: 提交說說
-      description: |-
-        `content_hash = SHA-256(NFKC + 轉小寫 + 移除空白與標點後的內容)`，全形半形或標點差異視為重複。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `quotes:write`）。
+      summary: 提交一則說說
+      description: 利用說說 API 服務提交一則說說。透過此方法提交的說說將會被 `commit_from` 標記為 `api`
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
       x-required-scope: quotes:write
-      x-rate-limit: RL-WRITE
+      x-rate-limit: RL-CONTENT
       x-cache: C-NONE
       x-errors:
         - CREDENTIAL_IN_QUERY
@@ -322,11 +340,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"我們都是陰溝裡的蟲，但總還是得有人仰望星空。\",\"category\":\"literature\",\"source_from\":\"王爾德《溫夫人的扇子》\"}' \"https://api.shuoshuotw.xyz/v1/quotes\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"正確行事值得你努力一生，糾正錯誤，卻值得人押上性命。\",\"category\":\"game\",\"source_from\":\"明日方舟\"}' \"https://api.shuoshuotw.xyz/v1/quotes\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","category":"literature","source_from":"王爾德《溫夫人的扇子》"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"正確行事值得你努力一生，糾正錯誤，卻值得人押上性命。","category":"game","source_from":"明日方舟"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -334,7 +352,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","category":"literature","source_from":"王爾德《溫夫人的扇子》"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"正確行事值得你努力一生，糾正錯誤，卻值得人押上性命。","category":"game","source_from":"明日方舟"})
             print(response.json())
       requestBody:
         required: true
@@ -352,19 +370,19 @@ paths:
                   type: string
                   minLength: 2
                   maxLength: 100
-                  description: 先 trim 與 NFC 正規化；2 至 100 code point（D-19）；不可含控制字元（換行除外）與零寬字元（Emoji 用 ZWJ 除外）
+                  description: 說說本文。您應該先對文本進行基本的預處理與 NFC 正規化，並確保本文不含除換行外的控制字符與零寬字符，否則說說會拒絕您的提交。
                 category:
                   type: string
-                  description: 類別 key
+                  description: 類別鍵值
                 source_from:
                   type: string
                   minLength: 1
                   maxLength: 100
-                  description: 這則說說來自哪裡
+                  description: 說說的出處
             example:
-              content: 我們都是陰溝裡的蟲，但總還是得有人仰望星空。
-              category: literature
-              source_from: 王爾德《溫夫人的扇子》
+              content: 正確行事值得你努力一生，糾正錯誤，卻值得人押上性命。
+              category: game
+              source_from: 明日方舟
       responses:
         "201":
           description: 成功
@@ -374,7 +392,7 @@ paths:
             Location:
               schema:
                 type: string
-              description: 新資源的路徑
+              description: 此則說說的絕對路徑（`../quotes/{id}/`）
             RateLimit-Limit:
               $ref: "#/components/headers/RateLimitLimit"
             RateLimit-Remaining:
@@ -417,11 +435,8 @@ paths:
       operationId: listTrendingQuotes
       tags:
         - 說說
-      summary: 近期熱門
-      description: |-
-        `分數 = 近 7 天按讚數 + 5 × 新鮮度`（D-37），同分時新者優先。排名會隨時間變動，所以不分頁。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+      summary: 近期熱門列表
+      description: 依說說的熱門算法回傳近期熱門的說說。
       security:
         - {}
         - bearerAuth: []
@@ -444,6 +459,8 @@ paths:
         - INVALID_CURSOR
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
+        - CATEGORY_FILTER_CONFLICT
+        - INVALID_LENGTH_RANGE
       x-codeSamples:
         - lang: curl
           label: curl
@@ -466,7 +483,29 @@ paths:
           required: false
           schema:
             type: string
-          description: 逗號分隔的類別 key；未知 key 回 400
+          description: 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別；不可與 `exclude_categories` 併用
+        - name: exclude_categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類
+        - name: min_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最小長度（含）； ≤ `max_length`
+        - name: max_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最大長度（含）； ≥ `min_length`
         - name: limit
           in: query
           required: false
@@ -475,6 +514,7 @@ paths:
             minimum: 1
             maximum: 50
             default: 20
+          description: 回傳的說說數量
       responses:
         "200":
           description: 成功
@@ -519,11 +559,8 @@ paths:
       operationId: getQuote
       tags:
         - 說說
-      summary: 取得單一說說
-      description: |-
-        `status` 可能是 `under_review`。回應不含「我是否已按讚」以維持可快取，前端另行呼叫 `GET /v1/me/quote-states`。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+      summary: 取得指定說說
+      description: 透過 uuid 來取得指定的說說與其詳細資訊。
       security:
         - {}
         - bearerAuth: []
@@ -551,18 +588,18 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: curl "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e"
+          source: curl "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b"
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e");
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b");
             console.log(await response.json());
         - lang: python
           label: Python
           source: |-
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e")
+            response = requests.get("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b")
             print(response.json())
       parameters:
         - name: id
@@ -571,7 +608,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
         - name: format
           in: query
           required: false
@@ -596,7 +633,7 @@ paths:
               schema:
                 type: string
                 format: uuid
-              description: format=text 時的說說 ID
+              description: 此說說的 uuid（僅 `format=text` 時）
           content:
             application/json:
               schema:
@@ -644,7 +681,7 @@ paths:
       security:
         - bearerAuth: []
       x-auth: jwt
-      x-rate-limit: RL-WRITE
+      x-rate-limit: RL-CONTENT
       x-cache: C-NONE
       x-errors:
         - CREDENTIAL_IN_QUERY
@@ -677,11 +714,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X PATCH -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"我們都是陰溝裡的蟲，但總還是得有人仰望星空。\",\"source_from\":\"溫夫人的扇子\"}' \"https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e\""
+          source: "curl -X PATCH -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"我們都是陰溝裡的蟲，但總還是得有人仰望星空。\",\"source_from\":\"溫夫人的扇子\"}' \"https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e", { method: "PATCH", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","source_from":"溫夫人的扇子"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { method: "PATCH", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","source_from":"溫夫人的扇子"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -689,7 +726,7 @@ paths:
             import os
             import requests
 
-            response = requests.patch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","source_from":"溫夫人的扇子"})
+            response = requests.patch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"我們都是陰溝裡的蟲，但總還是得有人仰望星空。","source_from":"溫夫人的扇子"})
             print(response.json())
       parameters:
         - name: id
@@ -698,7 +735,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -814,11 +851,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -826,7 +863,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -835,7 +872,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "204":
           description: 成功，無內容
@@ -877,9 +914,8 @@ paths:
         - 按讚與收藏
       summary: 按讚
       description: |-
-        冪等：重複呼叫回傳 200 與相同狀態。`published`、`under_review` 可操作。提交權限封禁不影響此操作。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `reactions:write`）。
+        對一則說說按讚。   
+        當您重複呼叫此端點（或此操作的結果已成立）時，說說 API 一樣會回傳 HTTP 200 與相同的狀態。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -911,11 +947,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like"'
+          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -923,7 +959,7 @@ paths:
             import os
             import requests
 
-            response = requests.put("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.put("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -932,7 +968,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -965,10 +1001,13 @@ paths:
                       quote_id:
                         type: string
                         format: uuid
+                        description: 說說的 uuid
                       liked:
                         type: boolean
+                        description: 您是否按讚
                       like_count:
                         type: integer
+                        description: 說說的按讚數
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -997,9 +1036,8 @@ paths:
         - 按讚與收藏
       summary: 取消按讚
       description: |-
-        冪等：重複呼叫回傳 200 與相同狀態。`published`、`under_review` 可操作。提交權限封禁不影響此操作。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `reactions:write`）。
+        對一則說說取消按讚。   
+        當您重複呼叫此端點（或此操作的結果已成立）時，說說 API 一樣會回傳 HTTP 200 與相同的狀態。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -1031,11 +1069,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1043,7 +1081,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/like", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/like", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1052,7 +1090,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -1085,10 +1123,13 @@ paths:
                       quote_id:
                         type: string
                         format: uuid
+                        description: 說說的 uuid
                       liked:
                         type: boolean
+                        description: 您是否按讚
                       like_count:
                         type: integer
+                        description: 說說的按讚數
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -1118,9 +1159,8 @@ paths:
         - 按讚與收藏
       summary: 收藏
       description: |-
-        冪等：重複呼叫回傳 200 與相同狀態。`published`、`under_review` 可操作。提交權限封禁不影響此操作。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `reactions:write`）。
+        收藏一則說說。   
+        當您重複呼叫此端點（或此操作的結果已成立）時，說說 API 一樣會回傳 HTTP 200 與相同的狀態。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -1152,11 +1192,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite"'
+          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1164,7 +1204,7 @@ paths:
             import os
             import requests
 
-            response = requests.put("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.put("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1173,7 +1213,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -1206,10 +1246,13 @@ paths:
                       quote_id:
                         type: string
                         format: uuid
+                        description: 說說的 uuid
                       favorited:
                         type: boolean
+                        description: 您是否收藏
                       favorite_count:
                         type: integer
+                        description: 說說的收藏數
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -1238,9 +1281,8 @@ paths:
         - 按讚與收藏
       summary: 取消收藏
       description: |-
-        冪等：重複呼叫回傳 200 與相同狀態。`published`、`under_review` 可操作。提交權限封禁不影響此操作。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `reactions:write`）。
+        取消收藏一則說說。   
+        當您重複呼叫此端點（或此操作的結果已成立）時，說說 API 一樣會回傳 HTTP 200 與相同的狀態。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -1272,11 +1314,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1284,7 +1326,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/favorite", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/favorite", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1293,7 +1335,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -1326,10 +1368,13 @@ paths:
                       quote_id:
                         type: string
                         format: uuid
+                        description: 說說的 uuid
                       favorited:
                         type: boolean
+                        description: 您是否收藏
                       favorite_count:
                         type: integer
+                        description: 說說的收藏數
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -1357,11 +1402,10 @@ paths:
       operationId: listComments
       tags:
         - 留言
-      summary: 留言列表
+      summary: 取得一則說說的留言列表
       description: |-
-        置頂留言只出現在第一頁最上方，其餘依 `created_at` 新到舊且不含置頂留言，因此翻頁不會重複。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        透過 uuid 來取得指定說說的留言列表。   
+        置頂留言將顯示在第一個分頁的最上方（若有），其餘留言依發布時間由新到舊排序。
       security:
         - {}
         - bearerAuth: []
@@ -1389,18 +1433,18 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: curl "https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments"
+          source: curl "https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments"
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments");
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments");
             console.log(await response.json());
         - lang: python
           label: Python
           source: |-
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments")
+            response = requests.get("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments")
             print(response.json())
       parameters:
         - name: id
@@ -1409,7 +1453,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
         - name: limit
           in: query
           required: false
@@ -1418,12 +1462,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -1476,7 +1521,7 @@ paths:
       security:
         - bearerAuth: []
       x-auth: jwt
-      x-rate-limit: RL-WRITE
+      x-rate-limit: RL-CONTENT
       x-cache: C-NONE
       x-errors:
         - CREDENTIAL_IN_QUERY
@@ -1504,11 +1549,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"這句話陪我走過低潮。\"}' \"https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"這句話陪我走過低潮。\"}' \"https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"這句話陪我走過低潮。"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"這句話陪我走過低潮。"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1516,7 +1561,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/comments", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"這句話陪我走過低潮。"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/comments", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"這句話陪我走過低潮。"})
             print(response.json())
       parameters:
         - name: id
@@ -1525,7 +1570,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -1601,7 +1646,7 @@ paths:
       security:
         - bearerAuth: []
       x-auth: jwt
-      x-rate-limit: RL-WRITE
+      x-rate-limit: RL-CONTENT
       x-cache: C-NONE
       x-errors:
         - CREDENTIAL_IN_QUERY
@@ -1631,11 +1676,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X PATCH -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"這句話陪我走過最低潮的時候。\"}' \"https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e\""
+          source: "curl -X PATCH -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"content\":\"這句話陪我走過最低潮的時候。\"}' \"https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e", { method: "PATCH", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"這句話陪我走過最低潮的時候。"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { method: "PATCH", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"content":"這句話陪我走過最低潮的時候。"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1643,7 +1688,7 @@ paths:
             import os
             import requests
 
-            response = requests.patch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"這句話陪我走過最低潮的時候。"})
+            response = requests.patch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"content":"這句話陪我走過最低潮的時候。"})
             print(response.json())
       parameters:
         - name: id
@@ -1652,7 +1697,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -1755,11 +1800,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1767,7 +1812,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1776,7 +1821,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "204":
           description: 成功，無內容
@@ -1849,11 +1894,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin"'
+          source: 'curl -X PUT -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin", { method: "PUT", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1861,7 +1906,7 @@ paths:
             import os
             import requests
 
-            response = requests.put("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.put("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1870,7 +1915,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -1966,11 +2011,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -1978,7 +2023,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/pin", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/pin", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -1987,7 +2032,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -2086,11 +2131,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"harassment\",\"detail\":\"這段內容針對特定人士進行人身攻擊。\"}' \"https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/reports\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"harassment\",\"detail\":\"這段內容針對特定人士進行人身攻擊。\"}' \"https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/reports", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"harassment","detail":"這段內容針對特定人士進行人身攻擊。"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"harassment","detail":"這段內容針對特定人士進行人身攻擊。"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -2098,7 +2143,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes/0f8fad5b-d9cb-469f-a165-70867728950e/reports", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"harassment","detail":"這段內容針對特定人士進行人身攻擊。"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/quotes/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"harassment","detail":"這段內容針對特定人士進行人身攻擊。"})
             print(response.json())
       parameters:
         - name: id
@@ -2107,7 +2152,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -2234,11 +2279,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"harassment\"}' \"https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/reports\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"harassment\"}' \"https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/reports", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"harassment"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"harassment"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -2246,7 +2291,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/comments/0f8fad5b-d9cb-469f-a165-70867728950e/reports", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"harassment"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/comments/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reports", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"harassment"})
             print(response.json())
       parameters:
         - name: id
@@ -2255,7 +2300,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -2343,11 +2388,8 @@ paths:
       operationId: getMe
       tags:
         - 個人
-      summary: 我的狀態
-      description: |-
-        封號者可呼叫。`pending_notices` 為尚未結案的處分與下架通知（D-29）。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `me:read`）。
+      summary: 我的個人檔案
+      description: 取得您的帳號資訊。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -2564,11 +2606,8 @@ paths:
       operationId: listMyQuotes
       tags:
         - 個人
-      summary: 我的提交
-      description: |-
-        含自己被移除的說說；不含 `deleted`。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `me:read`）。
+      summary: 我的提交列表
+      description: 取得您提交過的所有說說（包含您被下架的說說），依說說發布時間由新到舊排序。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -2591,17 +2630,19 @@ paths:
         - INVALID_CURSOR
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
+        - CATEGORY_FILTER_CONFLICT
+        - INVALID_LENGTH_RANGE
         - AUTHENTICATION_REQUIRED
         - INSUFFICIENT_SCOPE
         - API_KEY_NOT_ALLOWED
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/quotes?status=removed"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/quotes?status=published"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/quotes?status=removed", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/quotes?status=published", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -2609,12 +2650,41 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/me/quotes?status=removed", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/me/quotes?status=published", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
+        - name: categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別；不可與 `exclude_categories` 併用
+        - name: exclude_categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類
+        - name: min_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最小長度（含）； ≤ `max_length`
+        - name: max_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最大長度（含）； ≥ `min_length`
         - name: limit
           in: query
           required: false
+          description: 您指定的分頁回傳筆數
           schema:
             type: integer
             minimum: 1
@@ -2625,10 +2695,11 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
         - name: status
           in: query
           required: false
+          description: 說說目前的發布狀態；`published` 已發布、`under_review` 審查中、`removed` 已移除
           schema:
             type: string
             enum:
@@ -2678,126 +2749,15 @@ paths:
           $ref: "#/components/responses/Error500"
         "503":
           $ref: "#/components/responses/Error503"
-  /v1/me/favorites:
-    get:
-      operationId: listMyFavorites
-      tags:
-        - 個人
-      summary: 我的收藏
-      description: |-
-        說說已被移除或刪除時 `quote` 為 null，前端顯示佔位。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `me:read`）。
-      security:
-        - bearerAuth: []
-      x-auth: jwt_or_key
-      x-required-scope: me:read
-      x-rate-limit: RL-USER
-      x-cache: C-NONE
-      x-errors:
-        - CREDENTIAL_IN_QUERY
-        - TOKEN_INVALID
-        - TOKEN_EXPIRED
-        - API_KEY_INVALID
-        - API_KEY_REVOKED
-        - API_KEY_EXPIRED
-        - INTERNAL_AUTH_INVALID
-        - RATE_LIMITED
-        - INTERNAL_ERROR
-        - SERVICE_UNAVAILABLE
-        - VALIDATION_FAILED
-        - INVALID_JSON
-        - INVALID_CURSOR
-        - PAYLOAD_TOO_LARGE
-        - UNSUPPORTED_MEDIA_TYPE
-        - AUTHENTICATION_REQUIRED
-        - INSUFFICIENT_SCOPE
-        - API_KEY_NOT_ALLOWED
-      x-codeSamples:
-        - lang: curl
-          label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/favorites"'
-        - lang: javascript
-          label: JavaScript
-          source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/favorites", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
-            console.log(await response.json());
-        - lang: python
-          label: Python
-          source: |-
-            import os
-            import requests
-
-            response = requests.get("https://api.shuoshuotw.xyz/v1/me/favorites", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
-            print(response.json())
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          required: false
-          schema:
-            type: string
-          description: 上一頁的 next_cursor，內容不透明
-      responses:
-        "200":
-          description: 成功
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
-            RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                  - meta
-                additionalProperties: false
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/FavoriteItem"
-                  meta:
-                    $ref: "#/components/schemas/ListMeta"
-        "400":
-          $ref: "#/components/responses/Error400"
-        "401":
-          $ref: "#/components/responses/Error401"
-        "403":
-          $ref: "#/components/responses/Error403"
-        "413":
-          $ref: "#/components/responses/Error413"
-        "415":
-          $ref: "#/components/responses/Error415"
-        "429":
-          $ref: "#/components/responses/Error429"
-        "500":
-          $ref: "#/components/responses/Error500"
-        "503":
-          $ref: "#/components/responses/Error503"
   /v1/me/likes:
     get:
       operationId: listMyLikes
       tags:
         - 個人
-      summary: 我的按讚
+      summary: 我的按讚列表
       description: |-
-        說說已被移除或刪除時 `quote` 為 null。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `me:read`）。
+        取得您按讚過的所有說說（包含被下架或刪除的說說）。   
+        當該則說說被下架或刪除時，`quote` 為 `null`。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -2849,12 +2809,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -2898,16 +2859,15 @@ paths:
           $ref: "#/components/responses/Error500"
         "503":
           $ref: "#/components/responses/Error503"
-  /v1/me/quote-states:
+  /v1/me/favorites:
     get:
-      operationId: getMyQuoteStates
+      operationId: listMyFavorites
       tags:
         - 個人
-      summary: 批次查詢按讚與收藏狀態
+      summary: 我的收藏列表
       description: |-
-        不存在的 ID 回傳 `false`，不算錯誤。
-
-        **驗證：** 使用者 JWT 或 API Key（API Key 需 `me:read`）。
+        取得您收藏的所有說說（包含被下架或刪除的說說）。   
+        當該則說說被下架或刪除時，`quote` 為 `null`。
       security:
         - bearerAuth: []
       x-auth: jwt_or_key
@@ -2936,11 +2896,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/quote-states?ids=0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/favorites"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/quote-states?ids=0f8fad5b-d9cb-469f-a165-70867728950e", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/favorites", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -2948,7 +2908,117 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/me/quote-states?ids=0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/me/favorites", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            print(response.json())
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: 您指定的分頁回傳筆數
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 您指定分頁的游標
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimitLimit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimitReset"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FavoriteItem"
+                  meta:
+                    $ref: "#/components/schemas/ListMeta"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "415":
+          $ref: "#/components/responses/Error415"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /v1/me/quote-states:
+    get:
+      operationId: getMyQuoteStates
+      tags:
+        - 個人
+      summary: 查詢多筆說說的狀態
+      description: |-
+        透過 uuid 來同時查詢您對於多筆說說的按讚與收藏狀態。   
+        若您的查詢中含有不存在的說說，其 `liked` 與 `favorited` 將返回 `false`。
+      security:
+        - bearerAuth: []
+      x-auth: jwt_or_key
+      x-required-scope: me:read
+      x-rate-limit: RL-USER
+      x-cache: C-NONE
+      x-errors:
+        - CREDENTIAL_IN_QUERY
+        - TOKEN_INVALID
+        - TOKEN_EXPIRED
+        - API_KEY_INVALID
+        - API_KEY_REVOKED
+        - API_KEY_EXPIRED
+        - INTERNAL_AUTH_INVALID
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+        - VALIDATION_FAILED
+        - INVALID_JSON
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - AUTHENTICATION_REQUIRED
+        - INSUFFICIENT_SCOPE
+        - API_KEY_NOT_ALLOWED
+      x-codeSamples:
+        - lang: curl
+          label: curl
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/quote-states?ids=8c996163-ec89-4807-8522-d1d3e8ac4e5b,3c071a1d-db86-46a7-9dc8-72ba3fbca992"'
+        - lang: javascript
+          label: JavaScript
+          source: |-
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/quote-states?ids=8c996163-ec89-4807-8522-d1d3e8ac4e5b,3c071a1d-db86-46a7-9dc8-72ba3fbca992", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            console.log(await response.json());
+        - lang: python
+          label: Python
+          source: |-
+            import os
+            import requests
+
+            response = requests.get("https://api.shuoshuotw.xyz/v1/me/quote-states?ids=8c996163-ec89-4807-8522-d1d3e8ac4e5b,3c071a1d-db86-46a7-9dc8-72ba3fbca992", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: ids
@@ -2956,7 +3026,7 @@ paths:
           required: true
           schema:
             type: string
-          description: 逗號分隔的 UUID，1 至 50 個
+          description: 指定說說的 uuid；您可以透過使用半形逗號 `,` 來同時查詢多筆說說，最多 50 筆
       responses:
         "200":
           description: 成功
@@ -2986,7 +3056,7 @@ paths:
                     properties:
                       states:
                         type: object
-                        description: 以說說 ID 為鍵
+                        description: 以說說的 uuid 為鍵
                         additionalProperties:
                           type: object
                           required:
@@ -2996,8 +3066,10 @@ paths:
                           properties:
                             liked:
                               type: boolean
+                              description: 您是否按讚
                             favorited:
                               type: boolean
+                              description: 您是否收藏
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -3078,7 +3150,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -3219,7 +3291,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -3328,7 +3400,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -3588,7 +3660,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -4013,11 +4085,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4025,7 +4097,7 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -4034,7 +4106,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -4118,11 +4190,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -X DELETE -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { method: "DELETE", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4130,7 +4202,7 @@ paths:
             import os
             import requests
 
-            response = requests.delete("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.delete("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -4139,7 +4211,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "204":
           description: 成功，無內容
@@ -4212,11 +4284,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -X POST -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e/regenerate"'
+          source: 'curl -X POST -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b/regenerate"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e/regenerate", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b/regenerate", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4224,7 +4296,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/me/api-keys/0f8fad5b-d9cb-469f-a165-70867728950e/regenerate", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/me/api-keys/8c996163-ec89-4807-8522-d1d3e8ac4e5b/regenerate", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -4233,7 +4305,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -4360,7 +4432,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -4443,11 +4515,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4455,7 +4527,7 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -4464,7 +4536,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -4545,11 +4617,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"resolution\":\"uphold\",\"final_reason\":\"harassment\",\"note\":\"經比對屬人身攻擊\"}' \"https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e/resolve\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"resolution\":\"uphold\",\"final_reason\":\"harassment\",\"note\":\"經比對屬人身攻擊\"}' \"https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e/resolve", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"resolution":"uphold","final_reason":"harassment","note":"經比對屬人身攻擊"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"resolution":"uphold","final_reason":"harassment","note":"經比對屬人身攻擊"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4557,7 +4629,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/cases/0f8fad5b-d9cb-469f-a165-70867728950e/resolve", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"resolution":"uphold","final_reason":"harassment","note":"經比對屬人身攻擊"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/cases/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"resolution":"uphold","final_reason":"harassment","note":"經比對屬人身攻擊"})
             print(response.json())
       parameters:
         - name: id
@@ -4566,7 +4638,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -4771,7 +4843,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -4897,11 +4969,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"decision\":\"accept\",\"note\":\"確認為引用的詩詞\"}' \"https://api.shuoshuotw.xyz/v1/admin/appeals/0f8fad5b-d9cb-469f-a165-70867728950e/resolve\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"decision\":\"accept\",\"note\":\"確認為引用的詩詞\"}' \"https://api.shuoshuotw.xyz/v1/admin/appeals/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/appeals/0f8fad5b-d9cb-469f-a165-70867728950e/resolve", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"decision":"accept","note":"確認為引用的詩詞"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/appeals/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"decision":"accept","note":"確認為引用的詩詞"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -4909,7 +4981,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/appeals/0f8fad5b-d9cb-469f-a165-70867728950e/resolve", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"decision":"accept","note":"確認為引用的詩詞"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/appeals/8c996163-ec89-4807-8522-d1d3e8ac4e5b/resolve", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"decision":"accept","note":"確認為引用的詩詞"})
             print(response.json())
       parameters:
         - name: id
@@ -4918,7 +4990,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -5057,11 +5129,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -5069,7 +5141,7 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: id
@@ -5078,7 +5150,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       responses:
         "200":
           description: 成功
@@ -5204,11 +5276,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"kind\":\"submit_suspension\",\"duration_days\":7,\"reason\":\"持續張貼不當內容\"}' \"https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/sanctions\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"kind\":\"submit_suspension\",\"duration_days\":7,\"reason\":\"持續張貼不當內容\"}' \"https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/sanctions\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/sanctions", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"kind":"submit_suspension","duration_days":7,"reason":"持續張貼不當內容"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/sanctions", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"kind":"submit_suspension","duration_days":7,"reason":"持續張貼不當內容"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -5216,7 +5288,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/sanctions", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"kind":"submit_suspension","duration_days":7,"reason":"持續張貼不當內容"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/sanctions", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"kind":"submit_suspension","duration_days":7,"reason":"持續張貼不當內容"})
             print(response.json())
       parameters:
         - name: id
@@ -5225,7 +5297,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -5363,11 +5435,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"經查為誤判\"}' \"https://api.shuoshuotw.xyz/v1/admin/sanctions/0f8fad5b-d9cb-469f-a165-70867728950e/lift\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"經查為誤判\"}' \"https://api.shuoshuotw.xyz/v1/admin/sanctions/8c996163-ec89-4807-8522-d1d3e8ac4e5b/lift\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/sanctions/0f8fad5b-d9cb-469f-a165-70867728950e/lift", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"經查為誤判"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/sanctions/8c996163-ec89-4807-8522-d1d3e8ac4e5b/lift", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"經查為誤判"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -5375,7 +5447,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/sanctions/0f8fad5b-d9cb-469f-a165-70867728950e/lift", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"經查為誤判"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/sanctions/8c996163-ec89-4807-8522-d1d3e8ac4e5b/lift", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"經查為誤判"})
             print(response.json())
       parameters:
         - name: id
@@ -5384,7 +5456,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -5500,11 +5572,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"不當名稱\"}' \"https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/reset-profile\""
+          source: "curl -X POST -H \"Authorization: Bearer $SHUOSHUO_TOKEN\" -H \"Content-Type: application/json\" -d '{\"reason\":\"不當名稱\"}' \"https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reset-profile\""
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/reset-profile", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"不當名稱"}) });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reset-profile", { method: "POST", headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({"reason":"不當名稱"}) });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -5512,7 +5584,7 @@ paths:
             import os
             import requests
 
-            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/users/0f8fad5b-d9cb-469f-a165-70867728950e/reset-profile", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"不當名稱"})
+            response = requests.post("https://api.shuoshuotw.xyz/v1/admin/users/8c996163-ec89-4807-8522-d1d3e8ac4e5b/reset-profile", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"}, json={"reason":"不當名稱"})
             print(response.json())
       parameters:
         - name: id
@@ -5521,7 +5593,7 @@ paths:
           schema:
             type: string
             format: uuid
-          description: 非 UUID 時回傳該資源的 404
+          description: 指定說說的 uuid
       requestBody:
         required: true
         content:
@@ -5694,7 +5766,7 @@ paths:
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -5743,11 +5815,8 @@ paths:
       operationId: listCategories
       tags:
         - 系統
-      summary: 類別清單
-      description: |-
-        呼叫方必須能處理未知的類別 key。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+      summary: 取得類別清單
+      description: 取得說說目前支援的所有類別，包含鍵值與其中英名稱。
       security:
         - {}
         - bearerAuth: []
@@ -5821,11 +5890,10 @@ paths:
       operationId: getHealth
       tags:
         - 系統
-      summary: 存活檢查
+      summary: 核心存活檢查
       description: |-
-        不查資料庫。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        取得說說 API 服務目前的運作狀態。   
+        ||`status` 永遠只有 `ok`，雖然有點草台，但如果真炸了你應該也連不上 API，你說對吧 (´･ω･`)||
       security:
         - {}
         - bearerAuth: []
@@ -5888,8 +5956,10 @@ paths:
                         type: string
                         enum:
                           - ok
+                        description: 說說 API 目前的狀態；`ok` 代表一切正常，Have a Great Coding Day!
                       version:
                         type: string
+                        description: 說說 API 目前的版本號
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
@@ -5995,12 +6065,9 @@ paths:
     get:
       operationId: getPublicProfile
       tags:
-        - 公開使用者
-      summary: 公開個人資料
-      description: |-
-        只比對未刪除的帳號；帳號已刪除者回 404（D-35）。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        - 使用者
+      summary: 使用者的個人檔案
+      description: 取得一個使用者公開的個人檔案與其帳號的公開資訊。
       security:
         - {}
         - bearerAuth: []
@@ -6022,18 +6089,18 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: curl "https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E"
+          source: curl "https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9"
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E");
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9");
             console.log(await response.json());
         - lang: python
           label: Python
           source: |-
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E")
+            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9")
             print(response.json())
       parameters:
         - name: username
@@ -6041,7 +6108,7 @@ paths:
           required: true
           schema:
             type: string
-          description: 須 URL 編碼，比對不分大小寫
+          description: 使用者名稱；須使用 URL 編碼，不區分大小寫
       responses:
         "200":
           description: 成功
@@ -6081,12 +6148,9 @@ paths:
     get:
       operationId: listUserQuotes
       tags:
-        - 公開使用者
-      summary: 此使用者提交的說說
-      description: |-
-        只含 `published`，依 `created_at` 新到舊。
-
-        **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+        - 使用者
+      summary: 使用者的提交列表
+      description: 取得一個使用者提交過的所有公開說說，依說說發布時間由新到舊排序。
       security:
         - {}
         - bearerAuth: []
@@ -6109,22 +6173,24 @@ paths:
         - INVALID_CURSOR
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
+        - CATEGORY_FILTER_CONFLICT
+        - INVALID_LENGTH_RANGE
         - USER_NOT_FOUND
       x-codeSamples:
         - lang: curl
           label: curl
-          source: curl "https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/quotes"
+          source: curl "https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/quotes"
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/quotes");
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/quotes");
             console.log(await response.json());
         - lang: python
           label: Python
           source: |-
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/quotes")
+            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/quotes")
             print(response.json())
       parameters:
         - name: username
@@ -6132,7 +6198,35 @@ paths:
           required: true
           schema:
             type: string
-          description: 須 URL 編碼，比對不分大小寫
+          description: 使用者名稱；須使用 URL 編碼，不區分大小寫
+        - name: categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別；不可與 `exclude_categories` 併用
+        - name: exclude_categories
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類
+        - name: min_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最小長度（含）； ≤ `max_length`
+        - name: max_length
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: 最大長度（含）； ≥ `min_length`
         - name: limit
           in: query
           required: false
@@ -6141,12 +6235,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -6192,12 +6287,11 @@ paths:
     get:
       operationId: listUserLikes
       tags:
-        - 公開使用者
-      summary: 此使用者的按讚
+        - 使用者
+      summary: 使用者的按讚列表
       description: |-
-        API Key、使用者 JWT 或內部 HMAC；匿名回 401。`likes_public` 為 false 時僅本人可讀（JWT，或含 `me:read` 的本人 API Key）。
-
-        **驗證：** API Key、使用者 JWT 或內部 HMAC。
+        取得一個使用者按讚過的所有說說（包含被下架或刪除的說說）。   
+        當使用者將其清單設為私人時，API 將會回傳 [403 `USER_LIKES_PRIVATE`](/concepts/errors#USER_LIKES_PRIVATE)；當該則說說被下架或刪除時，`quote` 為 `null`。
       security:
         - bearerAuth: []
         - internalHmac: []
@@ -6226,11 +6320,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/likes"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/likes"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/likes", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/likes", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -6238,7 +6332,7 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/likes", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/likes", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: username
@@ -6246,7 +6340,7 @@ paths:
           required: true
           schema:
             type: string
-          description: 須 URL 編碼，比對不分大小寫
+          description: 使用者名稱；須使用 URL 編碼，不區分大小寫
         - name: limit
           in: query
           required: false
@@ -6255,12 +6349,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -6310,12 +6405,11 @@ paths:
     get:
       operationId: listUserFavorites
       tags:
-        - 公開使用者
-      summary: 此使用者的收藏
+        - 使用者
+      summary: 使用者的收藏列表
       description: |-
-        規格同按讚，由 `favorites_public` 控制。
-
-        **驗證：** API Key、使用者 JWT 或內部 HMAC。
+        取得一個使用者收藏的所有說說（包含被下架或刪除的說說）。   
+        當使用者將其清單設為私人時，API 將會回傳 [403 `USER_FAVORITES_PRIVATE`](/concepts/errors#USER_FAVORITES_PRIVATE)；當該則說說被下架或刪除時，`quote` 為 `null`。
       security:
         - bearerAuth: []
         - internalHmac: []
@@ -6344,11 +6438,11 @@ paths:
       x-codeSamples:
         - lang: curl
           label: curl
-          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/favorites"'
+          source: 'curl -H "Authorization: Bearer $SHUOSHUO_TOKEN" "https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/favorites"'
         - lang: javascript
           label: JavaScript
           source: |-
-            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/favorites", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
+            const response = await fetch("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/favorites", { headers: { Authorization: `Bearer ${process.env.SHUOSHUO_TOKEN}` } });
             console.log(await response.json());
         - lang: python
           label: Python
@@ -6356,7 +6450,7 @@ paths:
             import os
             import requests
 
-            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E5%B0%8F%E6%98%8E/favorites", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
+            response = requests.get("https://api.shuoshuotw.xyz/v1/users/%E8%AA%AA%E8%AA%AA%E5%AE%98%E6%96%B9/favorites", headers={"Authorization": f"Bearer {os.environ['SHUOSHUO_TOKEN']}"})
             print(response.json())
       parameters:
         - name: username
@@ -6364,7 +6458,7 @@ paths:
           required: true
           schema:
             type: string
-          description: 須 URL 編碼，比對不分大小寫
+          description: 使用者名稱；須使用 URL 編碼，不區分大小寫
         - name: limit
           in: query
           required: false
@@ -6373,12 +6467,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+          description: 您指定的分頁回傳筆數
         - name: cursor
           in: query
           required: false
           schema:
             type: string
-          description: 上一頁的 next_cursor，內容不透明
+          description: 您指定分頁的游標
       responses:
         "200":
           description: 成功
@@ -6429,7 +6524,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: 使用者 JWT，或格式為 shuoshuo_live_<8 字元>_<43 字元> 的 API Key
+      description: 說說 API Key ． shuoshuo_live_<8字元識別碼>_<43字元密鑰>
     internalHmac:
       type: apiKey
       in: header
@@ -6437,7 +6532,7 @@ components:
       description: 僅供 shuoshuo-client 的 SSR；簽章涵蓋方法與完整路徑
   headers:
     XRequestId:
-      description: 請求追蹤碼
+      description: 請求識別碼
       schema:
         type: string
     RateLimitLimit:
@@ -6449,12 +6544,12 @@ components:
       schema:
         type: integer
     RateLimitReset:
-      description: 距離重置的秒數
+      description: 距離重置剩餘秒數
       schema:
         type: integer
   responses:
     Error400:
-      description: 請求不合規。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 您所嘗試的請求不合法。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6463,7 +6558,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error401:
-      description: 未通過驗證。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 說說 API 無法驗證您的身份完成鑑權。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6472,7 +6567,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error403:
-      description: 權限不足。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 存取遭拒。您可能未配置正確的權限，或者您無權執行此操作。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6481,7 +6576,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error404:
-      description: 找不到資源。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 您嘗試請求的資源不存在。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6490,7 +6585,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error409:
-      description: 狀態衝突。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 所請求資源與說說上現存資源狀態存在衝突或不一致。這可能表示您重覆執行過此操作；伺服器中已存在相同資源、或者該操作的狀態目前被系統鎖定 / 達到您的操作限制。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6499,7 +6594,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error410:
-      description: 資源已移除。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 您嘗試請求的資源已刪除。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6508,7 +6603,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error413:
-      description: 內容過大。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 您的 Request Body 過大，超過說說 API 的 16 KB 上限。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6517,7 +6612,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error415:
-      description: 格式不符。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: Content-Type 不符（說說 API 僅接受 application/json）
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6526,7 +6621,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error422:
-      description: 內容未通過檢查。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 內容未通過檢查。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6535,7 +6630,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error429:
-      description: 超過速率限制。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 您已達速率限制，請稍後再試。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6544,7 +6639,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error500:
-      description: 伺服器錯誤。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 伺服器發生未知錯誤，請稍後再試。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6553,7 +6648,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Error503:
-      description: 服務暫不可用。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml
+      description: 伺服器暫時無法提供服務，請稍後再試。
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -6570,6 +6665,7 @@ components:
       properties:
         request_id:
           type: string
+          description: 請求識別碼
     ListMeta:
       type: object
       required:
@@ -6579,6 +6675,7 @@ components:
       properties:
         request_id:
           type: string
+          description: 請求識別碼
         pagination:
           type: object
           required:
@@ -6589,12 +6686,15 @@ components:
           properties:
             limit:
               type: integer
+              description: 您指定的分頁回傳筆數
             next_cursor:
               type:
                 - string
                 - "null"
+              description: 下一個分頁的游標
             has_more:
               type: boolean
+              description: 是否存在下個分頁
     ErrorEnvelope:
       type: object
       required:
@@ -6614,21 +6714,27 @@ components:
           properties:
             code:
               type: string
-              description: 錯誤碼，見 errors.yaml。呼叫方必須能處理未知的 code
+              description: 錯誤訊息；您可以藉由此訊息來診斷問題，詳情請參閱[錯誤訊息](/concepts/errors)
             status:
               type: integer
+              description: HTTP 狀態碼
             message:
               type: string
+              description: 中文錯誤說明
             message_en:
               type: string
+              description: 英文錯誤說明
             details:
               type: object
               additionalProperties: true
+              description: 錯誤的詳細資訊
             docs_url:
               type: string
               format: uri
+              description: 對應此錯誤的說明文件連結
             request_id:
               type: string
+              description: 請求識別碼
     ReportReason:
       type: string
       enum:
@@ -6641,6 +6747,7 @@ components:
         - sexual
         - privacy
         - intellectual_property
+        - political
         - simplified_chinese
         - security_risk
         - other
@@ -6657,13 +6764,14 @@ components:
         - sexual
         - privacy
         - intellectual_property
+        - political
         - simplified_chinese
         - security_risk
         - other
         - dislike
     ApiKeyScope:
       type: string
-      description: "`quotes:write` 只能提交新的說說；編輯、刪除與留言都需要使用者 JWT。"
+      description: "API Key 無法執行此操作"
       enum:
         - quotes:read
         - quotes:write
@@ -6688,27 +6796,29 @@ components:
         id:
           type: string
           format: uuid
+          description: 說說的 uuid
         content:
           type: string
-          description: 說說本文。純文字，輸出時由呼叫方負責跳脫
+          description: 說說本文
         length:
           type: integer
-          description: Unicode code point 數。Emoji 組合字會算成多個
+          description: 說說的長度
         category:
           type: object
           required:
             - key
             - name
           additionalProperties: false
+          description: 所屬類別資訊
           properties:
             key:
               type: string
             name:
               type: string
-              description: 中文名稱
+              description: 類別名稱
         source_from:
           type: string
-          description: 這則說說來自哪裡
+          description: 說說的出處
         submitter:
           type: object
           required:
@@ -6718,23 +6828,26 @@ components:
             - deleted
             - verified
           additionalProperties: false
+          description: 提交者資訊
           properties:
             id:
               type: string
               format: uuid
+              description: 提交者的說說帳號 ID
             username:
               type: string
+              description: 提交者的使用者名稱
             avatar_url:
               type:
                 - string
                 - "null"
-              description: 沒有頭像或帳號已刪除時為 null
+              description: 頭貼 URL；帳號已刪除、或設定為不使用頭貼時為 `null`
             deleted:
               type: boolean
-              description: 帳號已刪除時為 true。該名稱可能已被他人使用，須顯示「已刪除」且不連到個人頁（D-35）
+              description: 提交者的說說帳號是否已刪除
             verified:
               type: boolean
-              description: 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定
+              description: 提交者是否受官方驗證
         stats:
           type: object
           required:
@@ -6745,29 +6858,36 @@ components:
           properties:
             like_count:
               type: integer
+              description: 說說的按讚數
             favorite_count:
               type: integer
+              description: 說說的收藏數
             comment_count:
               type: integer
-          description: 最多 60 秒的延遲
+              description: 說說的留言數
+          description: 收藏、按讚與留言數；統計狀態可能因您的網路環境而有所延遲
         status:
           type: string
           enum:
             - published
             - under_review
+          description: 說說的發布狀態
         commit_from:
           type: string
           enum:
             - web
             - api
+          description: 說說的提交方式
         edited_at:
           type:
             - string
             - "null"
           format: date-time
+          description: 說說的最後編輯時間；若為 `null` 表從未編輯
         created_at:
           type: string
           format: date-time
+          description: 說說的建立時間
     OwnQuote:
       type: object
       required:
@@ -6789,27 +6909,29 @@ components:
         id:
           type: string
           format: uuid
+          description: 說說的 uuid
         content:
           type: string
-          description: 說說本文。純文字，輸出時由呼叫方負責跳脫
+          description: 說說本文
         length:
           type: integer
-          description: Unicode code point 數。Emoji 組合字會算成多個
+          description: 說說的長度
         category:
           type: object
           required:
             - key
             - name
           additionalProperties: false
+          description: 所屬類別資訊
           properties:
             key:
               type: string
             name:
               type: string
-              description: 中文名稱
+              description: 類別名稱
         source_from:
           type: string
-          description: 這則說說來自哪裡
+          description: 說說的出處
         submitter:
           type: object
           required:
@@ -6819,23 +6941,26 @@ components:
             - deleted
             - verified
           additionalProperties: false
+          description: 提交者資訊
           properties:
             id:
               type: string
               format: uuid
+              description: 提交者的說說帳號 ID
             username:
               type: string
+              description: 提交者的使用者名稱
             avatar_url:
               type:
                 - string
                 - "null"
-              description: 沒有頭像或帳號已刪除時為 null
+              description: 頭貼 URL；帳號已刪除、或設定為不使用頭貼時為 `null`
             deleted:
               type: boolean
-              description: 帳號已刪除時為 true。該名稱可能已被他人使用，須顯示「已刪除」且不連到個人頁（D-35）
+              description: 提交者的說說帳號是否已刪除
             verified:
               type: boolean
-              description: 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定
+              description: 提交者是否受官方驗證
         stats:
           type: object
           required:
@@ -6846,39 +6971,48 @@ components:
           properties:
             like_count:
               type: integer
+              description: 說說的按讚數
             favorite_count:
               type: integer
+              description: 說說的收藏數
             comment_count:
               type: integer
-          description: 最多 60 秒的延遲
+              description: 說說的留言數
+          description: 收藏、按讚與留言數；統計狀態可能因您的網路環境而有所延遲
         status:
           type: string
           enum:
             - published
             - under_review
             - removed
+          description: 說說的發布狀態
         commit_from:
           type: string
           enum:
             - web
             - api
+          description: 說說的提交方式
         edited_at:
           type:
             - string
             - "null"
           format: date-time
+          description: 說說的最後編輯時間；若為 `null` 表從未編輯
         created_at:
           type: string
           format: date-time
+          description: 說說的建立時間
         removed_reason:
           oneOf:
             - $ref: "#/components/schemas/ReportReason"
             - type: "null"
+          description: 說說被移除的原因
         removed_at:
           type:
             - string
             - "null"
           format: date-time
+          description: 說說被移除的時間
     Comment:
       type: object
       required:
@@ -6894,11 +7028,14 @@ components:
         id:
           type: string
           format: uuid
+          description: 留言的 uuid
         quote_id:
           type: string
           format: uuid
+          description: 留言所屬的說說 uuid
         content:
           type: string
+          description: 留言本文
         user:
           type: object
           required:
@@ -6911,28 +7048,34 @@ components:
             id:
               type: string
               format: uuid
+              description: 提交者的說說帳號 ID
             username:
               type: string
+              description: 提交者的使用者名稱
             avatar_url:
               type:
                 - string
                 - "null"
+              description: 頭貼 URL；帳號已刪除、或設定為不使用頭貼時為 `null`
             verified:
               type: boolean
-              description: 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定
+              description: 提交者是否受官方驗證
         pinned_at:
           type:
             - string
             - "null"
           format: date-time
+          description: 留言被置頂的時間；若為 `null` 表未被置頂
         edited_at:
           type:
             - string
             - "null"
           format: date-time
+          description: 留言的最後編輯時間；若為 `null` 表從未編輯
         created_at:
           type: string
           format: date-time
+          description: 留言的建立時間
     PublicProfile:
       type: object
       required:
@@ -6950,31 +7093,38 @@ components:
         id:
           type: string
           format: uuid
+          description: 說說帳號 ID
         username:
           type: string
+          description: 使用者名稱
         avatar_url:
           type:
             - string
             - "null"
+          description: 頭貼 URL；帳號已刪除、或設定為不使用頭貼時為 `null`
         likes_public:
           type: boolean
+          description: 是否公開按讚清單
         favorites_public:
           type: boolean
+          description: 是否公開收藏清單
         quote_count:
           type: integer
+          description: 提交的說說數量
         standing:
           type: string
-          description: 帳號狀態，只有狀態本身公開（不含原因與期限）：`banned` 已停權、`suspended` 暫停提交中
+          description: 帳號狀態；`active` 正常、`banned` 永久停權、`suspended` 受處分中
           enum:
             - active
             - suspended
             - banned
         verified:
           type: boolean
-          description: 說說認證的帳號（例如說說官方），個人頁顯示「已驗證」；只能在該環境以 SQL 設定
+          description: 帳號是否受官方驗證
         created_at:
           type: string
           format: date-time
+          description: 帳號的建立時間
     ApiKey:
       type: object
       required:
@@ -7004,7 +7154,7 @@ components:
             - string
             - "null"
           format: date-time
-          description: 到期時間；null 為沒有有效期限
+          description: 到期時間；null 代表永久有效
         last_used_at:
           type:
             - string
@@ -7048,7 +7198,7 @@ components:
             - string
             - "null"
           format: date-time
-          description: 到期時間；null 為沒有有效期限
+          description: 到期時間；null 代表永久有效
         last_used_at:
           type:
             - string
@@ -7064,7 +7214,7 @@ components:
           format: date-time
         secret:
           type: string
-          description: 完整金鑰，僅在此回應出現一次
+          description: 完整金鑰內容，僅在第一次建立時回傳
     Standing:
       type: object
       required:
@@ -7075,6 +7225,7 @@ components:
         - can_submit
         - can_comment
       additionalProperties: false
+      description: 帳號狀態
       properties:
         status:
           type: string
@@ -7082,20 +7233,25 @@ components:
             - active
             - suspended
             - banned
+          description: 您帳號目前的狀態；`active` 正常、`banned` 永久停權、`suspended` 受處分中
         suspended_until:
           type:
             - string
             - "null"
           format: date-time
+          description: 您帳號解除處分的時間，若為 `null` 表未被處份或停權
         strike_count:
           type: integer
+          description: 您帳號目前的違規次數
         strike_limit:
           type: integer
           const: 4
         can_submit:
           type: boolean
+          description: 您是否可以提交說說
         can_comment:
           type: boolean
+          description: 您是否可以提交留言
     Sanction:
       type: object
       required:
@@ -7241,7 +7397,7 @@ components:
             - resolved
         reporter_count:
           type: integer
-          description: 全部不同檢舉者
+          description: 檢舉人數
         effective_reporter_count:
           type: integer
         top_reason:
@@ -7252,7 +7408,7 @@ components:
           type:
             - string
             - "null"
-          description: 目標內容前 80 字
+          description: 檢舉內容的前 80 字
         created_at:
           type: string
           format: date-time
@@ -7295,7 +7451,7 @@ components:
             - resolved
         reporter_count:
           type: integer
-          description: 全部不同檢舉者
+          description: 檢舉人數
         effective_reporter_count:
           type: integer
         top_reason:
@@ -7306,7 +7462,7 @@ components:
           type:
             - string
             - "null"
-          description: 目標內容前 80 字
+          description: 檢舉內容的前 80 字
         created_at:
           type: string
           format: date-time
@@ -7415,7 +7571,7 @@ components:
             - "null"
           format: uuid
         actor:
-          description: 操作者目前的名稱與頭像；系統動作或已無個人檔案時為 null
+          description: 操作者目前的名稱與頭像；系統自動操作或個人檔案已刪除時為 null
           oneOf:
             - $ref: "#/components/schemas/AuditActor"
             - type: "null"
@@ -7466,7 +7622,7 @@ components:
             - "null"
         deleted:
           type: boolean
-          description: 帳號已刪除，名稱仍保留
+          description: 操作者的說說帳號是否已刪除
         created_at:
           type: string
           format: date-time
@@ -7489,22 +7645,27 @@ components:
         id:
           type: string
           format: uuid
+          description: 您的說說帳號 ID
         username:
           type: string
+          description: 您的使用者名稱
         avatar_url:
           type:
             - string
             - "null"
+          description: 頭貼 URL；帳號已刪除、或設定為不使用頭貼時為 `null`
         likes_public:
           type: boolean
+          description: 您的按讚清單是否公開
         favorites_public:
           type: boolean
+          description: 您的收藏清單是否公開
         allow_permanent_api_keys:
           type: boolean
-          description: 是否允許建立沒有有效期限的 API Key
+          description: 您是否允許無期效限制的 API Key
         reduce_motion:
           type: boolean
-          description: 是否減少動態效果
+          description: 您是否開啟「減少動態效果」
         roles:
           type: array
           items:
@@ -7515,6 +7676,7 @@ components:
           $ref: "#/components/schemas/Standing"
         pending_notices:
           type: array
+          description: 您目前生效中的處分通知
           items:
             type: object
             required:
@@ -7537,6 +7699,7 @@ components:
         created_at:
           type: string
           format: date-time
+          description: 您帳號的建立時間
     FavoriteItem:
       type: object
       required:
@@ -7547,10 +7710,12 @@ components:
         favorited_at:
           type: string
           format: date-time
+          description: 對此說說收藏的時間
         quote:
           oneOf:
             - $ref: "#/components/schemas/Quote"
             - type: "null"
+          description: 收藏的說說
     LikeItem:
       type: object
       required:
@@ -7561,10 +7726,12 @@ components:
         liked_at:
           type: string
           format: date-time
+          description: 對此說說按讚的時間
         quote:
           oneOf:
             - $ref: "#/components/schemas/Quote"
             - type: "null"
+          description: 按讚的說說
     Appeal:
       type: object
       required:
@@ -7619,7 +7786,10 @@ components:
       properties:
         key:
           type: string
+          description: 類別鍵值
         name:
           type: string
+          description: 類別中文名稱
         name_en:
           type: string
+          description: 類別英文名稱

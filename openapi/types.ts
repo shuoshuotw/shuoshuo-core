@@ -13,9 +13,8 @@ export interface paths {
         };
         /**
          * 取得隨機說說
-         * @description 公開，可帶 API Key 或 JWT 提升額度。`format=text` 時 body 僅有說說本文、結尾無換行，說說 ID 放於 `X-Quote-Id`。
-         *
-         *     **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+         * @description 隨機取得一則已發布的說說。
+         *     當您將回應格式設為 `format=text` 時，回傳內容中僅有說說本文，結尾不換行。請求識別碼與此說說的 uuid 將至於回應標頭的 `X-Quote-Id` 與 `X-Request-Id` 中。
          */
         get: operations["getRandomQuote"];
         put?: never;
@@ -35,9 +34,7 @@ export interface paths {
         };
         /**
          * 說說列表
-         * @description 只回傳 `published`，依 `created_at` 新到舊。
-         *
-         *     **驗證：** 公開；可帶 API Key 或 JWT 提升額度。
+         * @description 回傳已發布的說說列表，依說說發布時間由新到舊排序。
          */
         get: operations["listQuotes"];
         put?: never;
@@ -993,7 +990,7 @@ export interface components {
         };
         ErrorEnvelope: {
             error: {
-                /** @description 錯誤碼，見 errors.yaml。呼叫方必須能處理未知的 code */
+                /** @description 錯誤訊息。您可以藉由此訊息來診斷問題，詳情請參閱[錯誤訊息](/concepts/errors) */
                 code: string;
                 status: number;
                 message: string;
@@ -1007,43 +1004,43 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ReportReason: "harassment" | "hate" | "self_harm" | "violence" | "spam" | "misinformation" | "sexual" | "privacy" | "intellectual_property" | "simplified_chinese" | "security_risk" | "other";
+        ReportReason: "harassment" | "hate" | "self_harm" | "violence" | "spam" | "misinformation" | "sexual" | "privacy" | "intellectual_property" | "political" | "simplified_chinese" | "security_risk" | "other";
         /**
          * @description 檢舉時可選的原因。`dislike`（單純不喜歡）會得到與其他原因相同的回應，但不建立檢舉，也不進審核佇列。
          * @enum {string}
          */
-        ReportReasonInput: "harassment" | "hate" | "self_harm" | "violence" | "spam" | "misinformation" | "sexual" | "privacy" | "intellectual_property" | "simplified_chinese" | "security_risk" | "other" | "dislike";
+        ReportReasonInput: "harassment" | "hate" | "self_harm" | "violence" | "spam" | "misinformation" | "sexual" | "privacy" | "intellectual_property" | "political" | "simplified_chinese" | "security_risk" | "other" | "dislike";
         /**
-         * @description `quotes:write` 只能提交新的說說；編輯、刪除與留言都需要使用者 JWT。
+         * @description API Key 無法執行此操作
          * @enum {string}
          */
         ApiKeyScope: "quotes:read" | "quotes:write" | "reactions:write" | "me:read";
         Quote: {
             /** Format: uuid */
             id: string;
-            /** @description 說說本文。純文字，輸出時由呼叫方負責跳脫 */
+            /** @description 說說本文 */
             content: string;
-            /** @description Unicode code point 數。Emoji 組合字會算成多個 */
+            /** @description 此說說的長度 */
             length: number;
             category: {
                 key: string;
-                /** @description 中文名稱 */
+                /** @description 類別名稱 */
                 name: string;
             };
-            /** @description 這則說說來自哪裡 */
+            /** @description 此說說的出處 */
             source_from: string;
             submitter: {
                 /** Format: uuid */
                 id: string;
                 username: string;
-                /** @description 沒有頭像或帳號已刪除時為 null */
+                /** @description 帳號已刪除、或設定為不使用頭貼時為 null */
                 avatar_url: string | null;
-                /** @description 帳號已刪除時為 true。該名稱可能已被他人使用，須顯示「已刪除」且不連到個人頁（D-35） */
+                /** @description 提交者的說說帳號是否已刪除 */
                 deleted: boolean;
-                /** @description 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定 */
+                /** @description 此提交者是否受官方驗證 */
                 verified: boolean;
             };
-            /** @description 最多 60 秒的延遲 */
+            /** @description 收藏、按讚與留言數；統計狀態可能因您的網路環境而有所延遲 */
             stats: {
                 like_count: number;
                 favorite_count: number;
@@ -1061,29 +1058,29 @@ export interface components {
         OwnQuote: {
             /** Format: uuid */
             id: string;
-            /** @description 說說本文。純文字，輸出時由呼叫方負責跳脫 */
+            /** @description 說說本文。 */
             content: string;
-            /** @description Unicode code point 數。Emoji 組合字會算成多個 */
+            /** @description 此說說的長度 */
             length: number;
             category: {
                 key: string;
-                /** @description 中文名稱 */
+                /** @description 類別名稱 */
                 name: string;
             };
-            /** @description 這則說說來自哪裡 */
+            /** @description 此說說的出處 */
             source_from: string;
             submitter: {
                 /** Format: uuid */
                 id: string;
                 username: string;
-                /** @description 沒有頭像或帳號已刪除時為 null */
+                /** @description 帳號已刪除、或設定為不使用頭貼時為 null */
                 avatar_url: string | null;
-                /** @description 帳號已刪除時為 true。該名稱可能已被他人使用，須顯示「已刪除」且不連到個人頁（D-35） */
+                /** @description 提交者的說說帳號是否已刪除 */
                 deleted: boolean;
-                /** @description 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定 */
+                /** @description 此提交者是否受官方驗證 */
                 verified: boolean;
             };
-            /** @description 最多 60 秒的延遲 */
+            /** @description 收藏、按讚與留言數；統計狀態可能因您的網路環境而有所延遲 */
             stats: {
                 like_count: number;
                 favorite_count: number;
@@ -1112,7 +1109,7 @@ export interface components {
                 id: string;
                 username: string;
                 avatar_url: string | null;
-                /** @description 說說認證的帳號（例如說說官方），名稱旁顯示認證標記；只能在該環境以 SQL 設定 */
+                /** @description 此提交者是否受官方驗證 */
                 verified: boolean;
             };
             /** Format: date-time */
@@ -1148,7 +1145,7 @@ export interface components {
             scopes: components["schemas"]["ApiKeyScope"][];
             /**
              * Format: date-time
-             * @description 到期時間；null 為沒有有效期限
+             * @description 到期時間；null 代表永久有效
              */
             expires_at: string | null;
             /** Format: date-time */
@@ -1166,7 +1163,7 @@ export interface components {
             scopes: components["schemas"]["ApiKeyScope"][];
             /**
              * Format: date-time
-             * @description 到期時間；null 為沒有有效期限
+             * @description 到期時間；null 代表永久有效
              */
             expires_at: string | null;
             /** Format: date-time */
@@ -1175,7 +1172,7 @@ export interface components {
             regenerated_at: string | null;
             /** Format: date-time */
             created_at: string;
-            /** @description 完整金鑰，僅在此回應出現一次 */
+            /** @description 完整金鑰內容，僅在第一次建立時回傳 */
             secret: string;
         };
         Standing: {
@@ -1236,11 +1233,11 @@ export interface components {
             target_id: string;
             /** @enum {string} */
             status: "open" | "resolved";
-            /** @description 全部不同檢舉者 */
+            /** @description 檢舉人數 */
             reporter_count: number;
             effective_reporter_count: number;
             top_reason: components["schemas"]["ReportReason"] | null;
-            /** @description 目標內容前 80 字 */
+            /** @description 檢舉內容的前 80 字 */
             preview: string | null;
             /** Format: date-time */
             created_at: string;
@@ -1254,11 +1251,11 @@ export interface components {
             target_id: string;
             /** @enum {string} */
             status: "open" | "resolved";
-            /** @description 全部不同檢舉者 */
+            /** @description 檢舉人數 */
             reporter_count: number;
             effective_reporter_count: number;
             top_reason: components["schemas"]["ReportReason"] | null;
-            /** @description 目標內容前 80 字 */
+            /** @description 檢舉內容的前 80 字 */
             preview: string | null;
             /** Format: date-time */
             created_at: string;
@@ -1293,7 +1290,7 @@ export interface components {
             id: number;
             /** Format: uuid */
             actor_id: string | null;
-            /** @description 操作者目前的名稱與頭像；系統動作或已無個人檔案時為 null */
+            /** @description 操作者目前的名稱與頭像；系統自動操作或個人檔案已刪除時為 null */
             actor: components["schemas"]["AuditActor"] | null;
             /** @enum {string} */
             actor_type: "user" | "admin" | "system";
@@ -1312,7 +1309,7 @@ export interface components {
             id: string;
             username: string;
             avatar_url: string | null;
-            /** @description 帳號已刪除，名稱仍保留 */
+            /** @description 操作者的說說帳號是否已刪除 */
             deleted: boolean;
             /** Format: date-time */
             created_at: string;
@@ -1374,7 +1371,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description 請求不合規。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 您所嘗試的請求不合法。 */
         Error400: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1384,7 +1381,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 未通過驗證。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 說說 API 無法驗證您的身份完成鑑權。 */
         Error401: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1394,7 +1391,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 權限不足。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 存取遭拒。您可能未配置正確的權限，或者您無權執行此操作。 */
         Error403: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1404,7 +1401,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 找不到資源。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 您嘗試請求的資源不存在。 */
         Error404: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1414,7 +1411,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 狀態衝突。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 所請求資源與說說上現存資源狀態存在衝突或不一致。這可能表示您重覆執行過此操作；伺服器中已存在相同資源、或者該操作的狀態目前被系統鎖定 / 達到您的操作限制。 */
         Error409: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1424,7 +1421,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 資源已移除。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 您嘗試請求的資源已刪除。 */
         Error410: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1434,7 +1431,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 內容過大。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 您的 Request Body 過大，超過說說 API 的 16 KB 上限。 */
         Error413: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1444,7 +1441,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 格式不符。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description Content-Type 不符（說說 API 僅接受 application/json） */
         Error415: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1454,7 +1451,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 內容未通過檢查。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 內容未通過檢查。 */
         Error422: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1464,7 +1461,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 超過速率限制。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 您已達速率限制，請稍後再試。 */
         Error429: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1474,7 +1471,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 伺服器錯誤。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 伺服器發生未知錯誤，請稍後再試。 */
         Error500: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1484,7 +1481,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description 服務暫不可用。各端點可能的錯誤碼列於其 x-errors，內容見 errors.yaml */
+        /** @description 伺服器暫時無法提供服務，請稍後再試。 */
         Error503: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -1498,13 +1495,13 @@ export interface components {
     parameters: never;
     requestBodies: never;
     headers: {
-        /** @description 請求追蹤碼 */
+        /** @description 請求識別碼 */
         XRequestId: string;
         /** @description 視窗額度 */
         RateLimitLimit: number;
         /** @description 剩餘額度 */
         RateLimitRemaining: number;
-        /** @description 距離重置的秒數 */
+        /** @description 距離重置剩餘秒數 */
         RateLimitReset: number;
     };
     pathItems: never;
@@ -1514,15 +1511,15 @@ export interface operations {
     getRandomQuote: {
         parameters: {
             query?: {
-                /** @description 逗號分隔的類別 key；未知 key 回 400 */
+                /** @description 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別。此參數不可與 `exclude_categories` 併用。 */
                 categories?: string;
-                /** @description 同 categories；不可與 categories 併用 */
+                /** @description 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別。此參數不可與 `categories` 併用。 */
                 exclude_categories?: string;
                 /** @description 回應格式 */
                 format?: "json" | "text";
-                /** @description 最小長度（含） */
+                /** @description 最小長度（含）； ≤ `max_length` */
                 min_length?: number;
-                /** @description 最大長度（含）；須 ≥ min_length */
+                /** @description 最大長度（含）； ≥ `min_length` */
                 max_length?: number;
             };
             header?: never;
@@ -1563,8 +1560,14 @@ export interface operations {
     listQuotes: {
         parameters: {
             query?: {
-                /** @description 逗號分隔的類別 key；未知 key 回 400 */
+                /** @description 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別。此參數不可與 `exclude_categories` 併用。 */
                 categories?: string;
+                /** @description 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別。此參數不可與 `categories` 併用。 */
+                exclude_categories?: string;
+                /** @description 最小長度（含）； ≤ `max_length` */
+                min_length?: number;
+                /** @description 最大長度（含）； ≥ `min_length` */
+                max_length?: number;
                 limit?: number;
                 /** @description 上一頁的 next_cursor，內容不透明 */
                 cursor?: string;
@@ -1657,8 +1660,14 @@ export interface operations {
     listTrendingQuotes: {
         parameters: {
             query?: {
-                /** @description 逗號分隔的類別 key；未知 key 回 400 */
+                /** @description 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別。此參數不可與 `exclude_categories` 併用。 */
                 categories?: string;
+                /** @description 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別。此參數不可與 `categories` 併用。 */
+                exclude_categories?: string;
+                /** @description 最小長度（含）； ≤ `max_length` */
+                min_length?: number;
+                /** @description 最大長度（含）； ≥ `min_length` */
+                max_length?: number;
                 limit?: number;
             };
             header?: never;
@@ -2498,6 +2507,14 @@ export interface operations {
     listMyQuotes: {
         parameters: {
             query?: {
+                /** @description 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別。此參數不可與 `exclude_categories` 併用。 */
+                categories?: string;
+                /** @description 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別。此參數不可與 `categories` 併用。 */
+                exclude_categories?: string;
+                /** @description 最小長度（含）； ≤ `max_length` */
+                min_length?: number;
+                /** @description 最大長度（含）； ≥ `min_length` */
+                max_length?: number;
                 limit?: number;
                 /** @description 上一頁的 next_cursor，內容不透明 */
                 cursor?: string;
@@ -3845,6 +3862,14 @@ export interface operations {
     listUserQuotes: {
         parameters: {
             query?: {
+                /** @description 指定說說的類別；您可以使用半形逗號 `,` 來同時指定多個類別。此參數不可與 `exclude_categories` 併用。 */
+                categories?: string;
+                /** @description 排除說說的類別；您可以半形使用逗號 `,` 來同時排除多個類別。此參數不可與 `categories` 併用。 */
+                exclude_categories?: string;
+                /** @description 最小長度（含）； ≤ `max_length` */
+                min_length?: number;
+                /** @description 最大長度（含）； ≥ `min_length` */
+                max_length?: number;
                 limit?: number;
                 /** @description 上一頁的 next_cursor，內容不透明 */
                 cursor?: string;

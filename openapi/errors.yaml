@@ -2,159 +2,159 @@
 # `variants` holds wording that differs by endpoint; the code and status never differ.
 CREDENTIAL_IN_QUERY:
   status: 400
-  message: 網址中傳遞憑證不合法，改用 Authorization 標頭
+  message: 網址中傳遞憑證不合法，請改用 Authorization 標頭
   message_en: Sending credentials in the URL is illegal; use the Authorization header
-  condition: 查詢字串含憑證參數
+  condition: 您送出的查詢字串其中包含憑證資訊。
 TOKEN_INVALID:
   status: 401
   message: 憑證無效
   message_en: Invalid access token
-  condition: JWT 簽章、發行者或對象不符；帳號已刪除（§11.5）
+  condition: 說說 API 無法驗證您的身份完成鑑權，或者您的帳號已刪除。
 TOKEN_EXPIRED:
   status: 401
   message: 登入逾時
   message_en: Access token expired
-  condition: JWT 過期
+  condition: 您的 JWT Token 已過期。
 API_KEY_INVALID:
   status: 401
   message: 此 API Key 無效
   message_en: Invalid API key
-  condition: 查無此金鑰或格式錯誤；重新產生後的舊金鑰
+  condition: 您的 API Key 格式錯誤、不存在或使用了已失效的金鑰。
 API_KEY_REVOKED:
   status: 401
   message: 此 API Key 已撤銷
   message_en: This API key has been revoked
-  condition: 金鑰已刪除或因封號撤銷
+  condition: 您的 API Key 因帳號刪除、系統停權或手動撤銷而失效。
 API_KEY_EXPIRED:
   status: 401
   message: 此 API Key 已過期
   message_en: This API key has expired
-  condition: 已過建立時選的有效期限
+  condition: 您的 API Key 已超過有效期限。
 INTERNAL_AUTH_INVALID:
   status: 401
   message: 內部驗證失敗
   message_en: Internal authentication failed
-  condition: 內部 HMAC 錯誤或逾時
+  condition: 伺服器內部 HMAC 驗證失敗，或者驗證服務戰時無法回應。
 RATE_LIMITED:
   status: 429
   message: 速率限制，請稍後再試
   message_en: Too many requests; retry later
-  condition: 超過 §10.4 的額度；details 含 scope、limit、window_seconds、retry_after_seconds
+  condition: 您所嘗試的操作已超過您的視窗額度，請稍後再試；對於詳細的額度資訊，請參閱[速率限制](/rate-limits)。
 INTERNAL_ERROR:
   status: 500
   message: 伺服器錯誤
   message_en: Internal server error
-  condition: 未預期錯誤
+  condition: 伺服器發生未知錯誤，請稍後再試。
 SERVICE_UNAVAILABLE:
   status: 503
   message: 服務暫不可用
   message_en: Service unavailable
-  condition: 依賴服務逾時；就緒檢查的 details.checks 列出失敗項
+  condition: 伺服器暫時無法提供服務，請稍後再試。
 VALIDATION_FAILED:
   status: 400
   message: 請求參數不合規
   message_en: Request parameters are invalid
-  condition: 型別、長度或格式不符；details.fields 列出欄位
+  condition: 您請求的參數不合規，可能是型別、長度或者格式不符；對於詳細的錯誤內容，請參閱 `error` 物件中的 `details.fields` 欄位。
 INVALID_JSON:
   status: 400
   message: 請求內容非合法 JSON
   message_en: Request body is not valid JSON
-  condition: body 解析失敗
+  condition: Request body 不是合法的 JSON，或者 JSON 格式不符導致解析失敗。
 INVALID_CURSOR:
   status: 400
   message: 分頁游標無效
   message_en: Invalid pagination cursor
-  condition: cursor 無法解析
+  condition: 您提供的游標不合法、不存在或無法被正確解密。
 PAYLOAD_TOO_LARGE:
   status: 413
   message: 請求內容過大
   message_en: Request body is too large
-  condition: 超過 16 KB
+  condition: 您的 Request Body 過大，超過說說 API 的 16 KB 上限。
 UNSUPPORTED_MEDIA_TYPE:
   status: 415
   message: 僅接受 application/json
   message_en: Only application/json is accepted
-  condition: Content-Type 不符
+  condition: 說說 API 僅接受 application/json，您要求的 Content-Type 不符。
 AUTHENTICATION_REQUIRED:
   status: 401
   message: 尚未登入
   message_en: Authentication required
-  condition: 匿名呼叫
+  condition: 此操作需要有效的登入憑證。
 INSUFFICIENT_SCOPE:
   status: 403
   message: 權限不足
   message_en: Permission denied
-  condition: Key 未含所需 scope；details.required_scope
+  condition: 您使用的 API Key 不被允許進行此操作；對於詳細的錯誤內容，請參閱 `error` 物件中的 `details.required_scope` 來調整 API Key 的權限。
 API_KEY_NOT_ALLOWED:
   status: 403
   message: API Key 不能用於此操作
   message_en: This operation does not accept API keys
-  condition: 僅限 JWT 的端點
+  condition: API Key 不被允許進行此操作。
 ACCOUNT_BANNED:
   status: 403
   message: 帳號已停權
   message_en: This account has been banned
-  condition: account_standing 為封號
+  condition: 此帳號已被系統停權，無法進行此操作。
 FORBIDDEN_ROLE:
   status: 403
   message: 權限不足
   message_en: Permission denied
-  condition: 角色不足
+  condition: 您的權限不足，無法進行此操作。
 ROUTE_NOT_FOUND:
   status: 404
   message: 找不到此 API 路徑
   message_en: API route not found
-  condition: 路徑不存在
+  condition: 您所請求的 API 路徑不存在，請重新檢查拼字或請求的 API 版本。
 METHOD_NOT_ALLOWED:
   status: 405
   message: 不支援此 HTTP 方法
   message_en: HTTP method not allowed
-  condition: 方法不符
+  condition: 您所請求的 API 路徑不支援此 HTTP 方法，請重新檢查拼字或請求的 API 版本。
 QUOTE_NOT_FOUND:
   status: 404
   message: 找不到這則說說
   message_en: Quote not found
-  condition: 不存在、已被提交者刪除，或 ID 不是 UUID
+  condition: 您所請求的說說不存在或已刪除。
 QUOTE_REMOVED:
   status: 410
   message: 這則說說已移除
   message_en: This quote has been removed
-  condition: 狀態為 removed；details.reason 為 report_reason，不含具體說明
+  condition: 您所請求的說說已被系統下架；對於詳細的下架原因，請參閱 `error` 物件中的 `details.reason` 欄位。
 COMMENT_NOT_FOUND:
   status: 404
   message: 找不到這則留言
   message_en: Comment not found
-  condition: 不存在或已刪除
+  condition: 您所請求的留言不存在或已刪除。
 CATEGORY_FILTER_CONFLICT:
   status: 400
   message: categories 與 exclude_categories 不可併用
   message_en: categories and exclude_categories cannot be combined
-  condition: 兩者併用
+  condition: 在查詢參數中同時併用 `categories` 與 `exclude_categories`。 ||老大，我不是說過我們不能既要又要嗎？||
 INVALID_LENGTH_RANGE:
   status: 400
   message: max_length 須大於或等於 min_length
   message_en: max_length must be at least min_length
-  condition: 範圍顛倒
+  condition: 您所要求的 `max_length` 與 `min_length` 範圍不合法，`max_length` 必 ≥ `min_length`。
 NO_QUOTE_MATCHED:
   status: 404
   message: 沒有符合條件的說說
   message_en: No quote matches these filters
-  condition: 篩選後為空
+  condition: 找不到任何一則說說符合您的查詢條件，請重設您的查詢參數後參數。 ||有沒有可能是你要求的太多了(#`Д´)ﾉ||
 SUBMISSION_SUSPENDED:
   status: 403
   message: 提交權限已暫停
   message_en: Submission privileges are suspended
-  condition: 提交權限封禁中；details.until
+  condition: 您的帳號或與其相關聯的 API Key 目前受到系統處分中；對於處分的結束時間，請參閱 `error` 物件中的 `details.until` 欄位。
 QUOTE_DUPLICATE:
   status: 409
   message: 存在相同的說說
   message_en: This quote already exists
-  condition: 雜湊已存在且狀態非 deleted；details.existing_id（若該說說已被移除則為 null）
+  condition: 根據感知雜湊的比對，系統中已存在相同或類似的說說，系統阻止了你的提交。對於感知雜湊所比對到的相關條目，請參閱 `error` 物件中 `details.existing_id` 欄位；若您認為這項限制有誤，請聯繫我們的支援團隊。
 NOT_RESOURCE_OWNER:
   status: 403
   message: 只能變更自己的說說
   message_en: You can only change your own content
-  condition: 非提交者、非留言作者；置頂時為非該則說說的提交者，含 admin
+  condition: 您只能夠編輯自己的說說、留言，或您只能操作由您發布之說說的留言置頂。
   variants:
     comment:
       message: 只能變更自己的留言
@@ -166,134 +166,134 @@ QUOTE_HAS_OPEN_CASE:
   status: 409
   message: 審核中的說說無法變更
   message_en: Quotes under review cannot be changed
-  condition: 存在開放案件；防止以自刪或編輯逃避違規
+  condition: 您的說說正受系統審核中，目前無法編輯或刪除。
 QUOTE_EDIT_WINDOW_EXPIRED:
   status: 409
   message: 超過編輯時限
   message_en: Edit window has expired
-  condition: 發布已超過 24 小時
+  condition: 您所操作的說說已超過編輯時限。
 QUOTE_EDIT_TOO_LARGE:
   status: 422
   message: 修改幅度過大
   message_en: Edit changes too much
-  condition: 與發布時的內容相比變更 ≥ 50%；details.change_ratio、details.limit
+  condition: 根據感知雜湊的比對，您嘗試修改的內容與先前差異極大，系統阻止了你的操作。對於相關的比對結果，請參閱 `error` 物件中 `details.change_ratio`、`details.limit` 欄位；若您認為這項限制有誤，請聯繫我們的支援團隊。
 COMMENTING_SUSPENDED:
   status: 403
   message: 留言權限已暫停
   message_en: Commenting privileges are suspended
-  condition: 封禁中（D-12）；details.until
+  condition: 您的帳號或與其相關聯的 API Key 目前受到系統處分中；對於處分的結束時間，請參閱 `error` 物件中的 `details.until` 欄位。
 COMMENT_HAS_OPEN_CASE:
   status: 409
   message: 審核中的留言無法變更
   message_en: Comments under review cannot be changed
-  condition: 存在開放案件
+  condition: 您的留言正受系統審核中，目前無法編輯或刪除。
 COMMENT_EDIT_WINDOW_EXPIRED:
   status: 409
   message: 超過編輯時限
   message_en: Edit window has expired
-  condition: 發布已超過 20 分鐘
+  condition: 您所操作的留言已超過編輯時限。
 REPORT_DUPLICATE:
   status: 409
   message: 已檢舉過
   message_en: Already reported
-  condition: 同一使用者同一目標
+  condition: 您已對相同目標提出過檢舉，請勿重複檢舉。
 CANNOT_REPORT_OWN:
   status: 422
   message: 不可檢舉自己的內容
   message_en: You cannot report your own content
-  condition: 目標為自己提交
+  condition: 您不可以嘗試檢舉自己所發布的說說或留言。
 USERNAME_TAKEN:
   status: 409
   message: 此名稱已被使用
   message_en: This username is already taken
-  condition: 比對不分大小寫，僅比對未刪除的帳號
+  condition: 使用者名稱已被占用，請選擇其他名稱。
 AVATAR_SOURCE_UNAVAILABLE:
   status: 409
   message: 這個登入方式沒有可用的頭貼
   message_en: This sign-in provider has no picture to use
-  condition: 未綁定該登入方式，或它沒有給出允許的圖片網址
+  condition: 您尚未綁定此登入方式，或此登入方式未提供說說使用者頭貼。
 APPEAL_TARGET_NOT_FOUND:
   status: 404
   message: 找不到此處分或違規紀錄
   message_en: Sanction or violation not found
-  condition: 不存在、非本人，或該違規已有處分（應申訴該處分）
+  condition: 您所請求的處分或違規記錄不存在、已結案或您沒有存取權限。
 APPEAL_ALREADY_EXISTS:
   status: 409
   message: 此項目已提出過申訴
   message_en: This item has already been appealed
-  condition: 同一項目每人一次
+  condition: 您已經對此目標提出過申訴，無法重複提交申訴。
 CONFIRMATION_MISMATCH:
   status: 422
   message: 名稱不符
   message_en: The confirmation text does not match
-  condition: 確認文字不符
+  condition: 您所輸入的確認文字與系統要求的不符，請重新確認。
 API_KEY_LIMIT_REACHED:
   status: 409
   message: 達 API Key 持有上限
   message_en: API key limit reached
-  condition: 已有 10 組有效金鑰
+  condition: 每個帳號最多擁有同時擁有 10 組 有效 API Key，您已達持有上限。
 API_KEY_PERMANENT_DISABLED:
   status: 403
   message: 先在安全設置中允許永久 API Key
   message_en: Allow API keys without an end date in the security settings first
-  condition: 未選有效期限，且帳號未允許永久金鑰
+  condition: 您的帳號不允許創建無效期的 API Key。
 REAUTH_REQUIRED:
   status: 403
   message: 重新驗證身分後再試
   message_en: Please re-authenticate and try again
-  condition: 最近驗證超過 10 分鐘
+  condition: 您所嘗試的操作需要重新驗證身分。
 API_KEY_NOT_FOUND:
   status: 404
   message: 找不到此 API Key
   message_en: API key not found
-  condition: 不存在、已刪除或不屬於呼叫者
+  condition: 您所操作的 API Key 不存在、已刪除或不屬於您。
 CASE_NOT_FOUND:
   status: 404
   message: 找不到此案件
   message_en: Case not found
-  condition: 不存在
+  condition: 您所請求的案件不存在。
 CASE_ALREADY_RESOLVED:
   status: 409
   message: 此案件已處理
   message_en: This case has already been resolved
-  condition: 重複處理或併發
+  condition: 您所操作做的案件已結案，無法重複處理。
 APPEAL_NOT_FOUND:
   status: 404
   message: 找不到此申訴
   message_en: Appeal not found
-  condition: 不存在
+  condition: 您所請求的申訴不存在。
 APPEAL_ALREADY_RESOLVED:
   status: 409
   message: 此申訴已處理
   message_en: This appeal has already been resolved
-  condition: 重複處理
+  condition: 您所操作做的申訴已結案，無法重複處理。
 USER_NOT_FOUND:
   status: 404
   message: 找不到此使用者
   message_en: User not found
-  condition: 不存在或帳號已刪除
+  condition: 您所請求的使用者不存在或已刪除。
 ALREADY_BANNED:
   status: 409
   message: 此帳號已停權
   message_en: This account is already banned
-  condition: 重複封號
+  condition: 您所操作的帳號已被停權。
 SANCTION_NOT_FOUND:
   status: 404
   message: 找不到此處分
   message_en: Sanction not found
-  condition: 不存在
+  condition: 您所請求的處分不存在。
 SANCTION_ALREADY_LIFTED:
   status: 409
   message: 此處分已解除或已到期
   message_en: This sanction was already lifted or has expired
-  condition: 已解除或已過期
+  condition: 您所操作的處分已解除或已到期。
 USER_LIKES_PRIVATE:
   status: 403
   message: 此按讚清單為私人
   message_en: This user's likes are private
-  condition: likes_public 為 false 且非本人
+  condition: 使用者已將其的按讚清單設為私人，您無權存取。
 USER_FAVORITES_PRIVATE:
   status: 403
   message: 此收藏清單為私人
   message_en: This user's favorites are private
-  condition: favorites_public 為 false 且非本人
+  condition: 使用者已將其的收藏清單設為私人，您無權存取。
